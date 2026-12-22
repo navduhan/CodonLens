@@ -1,23 +1,13 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Publication Plots
-
-This module creates optional self-contained interactive Plotly figures and
-publication-ready static Matplotlib figures for RSCU heatmaps, ENC-GC3
-diagnostics, neutrality and PR2 plots, group distributions, ordinations,
-dinucleotide profiles, correlation matrices, PCA, preferred-codon
-intersections, host-adaptation landscapes, and sliding-window CAI profiles.
-
-Classes:
-    - PlotManager: Optional self-contained interactive HTML figures.
-    - PublicationPlotManager: Colorblind-safe static scientific figures.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Static Matplotlib publication figures and self-contained interactive Plotly HTML plots
+for RSCU heatmaps/clustermaps, ENC-GC3s curves, neutrality and PR2 regressions, COA/PCA
+biplots, preferred-codon UpSet intersections, optimal-codon volcano plots, positional
+dinucleotide ratios, metagene ramps, multi-host adaptation landscapes, and candidate
+sequence-design summaries.
 """
-
-from __future__ import annotations
 
 import math
 from collections import Counter, defaultdict
@@ -25,9 +15,9 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .exceptions import OptionalDependencyError
-from .genetic_code import GeneticCode
-from .models import AnalysisResult
+from codonlens.exceptions import OptionalDependencyError
+from codonlens.genetic_code import GeneticCode
+from codonlens.models import AnalysisResult
 
 
 def _resolve_genetic_code(results: list[AnalysisResult]) -> GeneticCode:
@@ -110,9 +100,7 @@ def _optimization_wildtype_metrics(opt_result: Any) -> tuple[list[str], dict[str
             weights = adaptation.weights_from_counts(ref_counts)
             wt_cai = adaptation.cai(wt_codons, weights) if wt_codons else 0.0
         elif wt_codons and candidates:
-            pooled: dict[str, float] = {
-                codon: 0.05 for codon, aa in code.forward_table.items() if aa != "*"
-            }
+            pooled: dict[str, float] = {codon: 0.05 for codon, aa in code.forward_table.items() if aa != "*"}
             for cand in candidates:
                 cand_weight = max(float(cand.cai), 0.05)
                 for codon in _sense_codons_from_sequence(str(cand.sequence), code):
@@ -124,9 +112,7 @@ def _optimization_wildtype_metrics(opt_result: Any) -> tuple[list[str], dict[str
     return wt_codons, {"cai": wt_cai, "gc": wt_gc, "cpg": wt_cpg, "upa": wt_upa}
 
 
-def _lookup_positional_map(
-    pos_map: Mapping[str, Any], pair: str
-) -> dict[str, float | None] | None:
+def _lookup_positional_map(pos_map: Mapping[str, Any], pair: str) -> dict[str, float | None] | None:
     """Extract positional O/E values from either position-keyed or pair-keyed mappings."""
 
     if not pos_map:
@@ -217,7 +203,10 @@ def _extract_positional_dinucleotide_oe(result: AnalysisResult, pair: str) -> di
         n_bridges = n_codons - 1
         left3 = Counter(codons[idx][2] for idx in range(n_bridges))
         right1 = Counter(codons[idx + 1][0] for idx in range(n_bridges))
-        obs31 = sum(codons[idx][2] == pair[0] and codons[idx + 1][0] == pair[1] for idx in range(n_bridges)) / n_bridges
+        obs31 = (
+            sum(codons[idx][2] == pair[0] and codons[idx + 1][0] == pair[1] for idx in range(n_bridges))
+            / n_bridges
+        )
         exp31 = (left3[pair[0]] / n_bridges) * (right1[pair[1]] / n_bridges)
         bridge = obs31 / exp31 if exp31 > 0 else None
 
@@ -247,13 +236,19 @@ class PlotManager:
             import plotly.express as px
             import plotly.graph_objects as go
         except ImportError as exc:
-            raise OptionalDependencyError(
-                "Interactive HTML plots require CodonKit[interactive]."
-            ) from exc
+            raise OptionalDependencyError("Interactive HTML plots require CodonLens[interactive].") from exc
         return px, go
 
     def rscu_heatmap(self, results: list[AnalysisResult]) -> Any:
-        """Create an interactive sequence-by-codon RSCU heatmap."""
+        """
+        Create an interactive sequence-by-codon RSCU heatmap.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+
+        Returns:
+            Figure: Plotly figure holding the interactive RSCU heatmap.
+        """
 
         _, go = self._plotly()
         code = self._resolve_genetic_code(results)
@@ -273,7 +268,15 @@ class PlotManager:
         ).update_layout(title="Relative Synonymous Codon Usage", xaxis_title="Codon", yaxis_title="Sequence")
 
     def enc_gc3(self, results: list[AnalysisResult]) -> Any:
-        """Create interactive observed ENC versus GC3 and expectation traces."""
+        """
+        Create interactive observed ENC versus GC3 and expectation traces.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+
+        Returns:
+            Figure: Plotly figure holding the interactive ENC-versus-GC3 plot.
+        """
 
         _, go = self._plotly()
         from .metrics.evolutionary import EvolutionaryMetrics
@@ -293,10 +296,20 @@ class PlotManager:
             mode="lines",
             name="Mutation-only expectation",
         )
-        return figure.update_layout(title="ENC-GC3 Plot", xaxis_title="GC3", yaxis_title="Effective Number of Codons")
+        return figure.update_layout(
+            title="ENC-GC3 Plot", xaxis_title="GC3", yaxis_title="Effective Number of Codons"
+        )
 
     def sliding_cai(self, result: AnalysisResult) -> Any:
-        """Create an interactive sliding-window CAI line profile."""
+        """
+        Create an interactive sliding-window CAI line profile.
+
+        Args:
+            result (AnalysisResult): Single analysis result carrying a sliding-window CAI profile.
+
+        Returns:
+            Figure: Plotly figure holding the interactive CAI profile.
+        """
 
         _, go = self._plotly()
         values = result.sliding_windows.get("cai", [])
@@ -313,7 +326,15 @@ class PlotManager:
         )
 
     def neutrality(self, results: list[AnalysisResult]) -> Any:
-        """Create an interactive GC12-versus-GC3 neutrality scatter."""
+        """
+        Create an interactive GC12-versus-GC3 neutrality scatter.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+
+        Returns:
+            Figure: Plotly figure holding the interactive neutrality scatter.
+        """
 
         px, _ = self._plotly()
         from .metrics.evolutionary import EvolutionaryMetrics
@@ -347,7 +368,15 @@ class PlotManager:
         return figure
 
     def parity_rule_2(self, results: list[AnalysisResult]) -> Any:
-        """Create an interactive PR2 plot with equal-bias references."""
+        """
+        Create an interactive PR2 plot with equal-bias references.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+
+        Returns:
+            Figure: Plotly figure holding the interactive PR2 plot.
+        """
 
         px, _ = self._plotly()
         rows = [
@@ -370,7 +399,16 @@ class PlotManager:
         return figure
 
     def coa_biplot(self, results: list[AnalysisResult], *, group_key: str = "genotype") -> Any:
-        """Create an interactive correspondence-analysis biplot of 59-codon RSCU."""
+        """
+        Create an interactive correspondence-analysis biplot of 59-codon RSCU.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups. Defaults to 'genotype'.
+
+        Returns:
+            Figure: Plotly figure holding the interactive correspondence-analysis biplot.
+        """
 
         if len(results) < 3:
             raise ValueError("Correspondence analysis requires at least three sequences.")
@@ -434,7 +472,15 @@ class PlotManager:
         )
 
     def optimization_summary(self, opt_result: Any) -> Any:
-        """Create a 3-panel interactive summary of synonymous sequence design trade-offs."""
+        """
+        Create a 3-panel interactive summary of synonymous sequence design trade-offs.
+
+        Args:
+            opt_result (Any): Synonymous design result holding the ranked candidates.
+
+        Returns:
+            Figure: Plotly figure holding the three-panel interactive design summary.
+        """
 
         candidates = list(getattr(opt_result, "candidates", []))
         source_sequence = str(getattr(opt_result, "source_sequence", ""))
@@ -539,23 +585,31 @@ class PlotManager:
         return figure.update_layout(title="Synonymous Sequence Design Trade-offs", barmode="group")
 
     def save(self, figure: Any, path: str | Path) -> Path:
-        """Write a self-contained HTML figure without Kaleido or Chrome."""
+        """
+        Write a self-contained HTML figure without Kaleido or Chrome.
+
+        Args:
+            figure (Any): Plotly figure to write.
+            path (str | Path): Destination HTML file path.
+
+        Returns:
+            Path: Path to the file that was written.
+        """
 
         destination = Path(path)
         if destination.suffix.lower() != ".html":
-            raise ValueError("Interactive PlotManager output must use HTML; use PublicationPlotManager for images.")
+            raise ValueError(
+                "Interactive PlotManager output must use HTML; use PublicationPlotManager for images."
+            )
         destination.parent.mkdir(parents=True, exist_ok=True)
         figure.write_html(destination, include_plotlyjs=True)
         return destination
 
 
 class PublicationPlotManager:
-    """Create journal-ready static figures from CodonKit outputs.
-
-    The manager uses the Okabe-Ito colorblind-safe palette, redundant marker
-    shapes, outward-offset axes, visible individual observations, and vector-
-    compatible Matplotlib artists. Matplotlib is imported lazily so sequence
-    analysis remains dependency-free.
+    """
+    Render 600-DPI raster and Type-42 vector Matplotlib figures from CodonLens outputs
+    using colorblind-safe Okabe-Ito palettes, redundant marker shapes, and despined axes.
     """
 
     COLORS = ("#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9")
@@ -575,7 +629,7 @@ class PublicationPlotManager:
     }
     _RC_STYLE: dict[str, Any] = {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
+        "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
         "font.size": 8,
         "axes.labelsize": 9,
         "axes.titlesize": 10,
@@ -591,27 +645,27 @@ class PublicationPlotManager:
     _format_group_label = staticmethod(_format_group_label)
 
     def _matplotlib(self) -> tuple[Any, Any]:
-        """Import Matplotlib and NumPy lazily without mutating global rcParams."""
+        """
+        Import Matplotlib and NumPy lazily without mutating global rcParams.
+        """
 
         try:
             import matplotlib.pyplot as plt
             import numpy as np
         except ImportError as exc:
-            raise OptionalDependencyError(
-                "Publication plots require CodonKit[plot] with Matplotlib."
-            ) from exc
+            raise OptionalDependencyError("Publication plots require CodonLens[plot] with Matplotlib.") from exc
         return plt, np
 
     @staticmethod
     def _mpl() -> Any:
-        """Import top-level Matplotlib lazily for scoped rc_context styling."""
+        """
+        Import top-level Matplotlib lazily for scoped rc_context styling.
+        """
 
         try:
             import matplotlib as mpl
         except ImportError as exc:
-            raise OptionalDependencyError(
-                "Publication plots require CodonKit[plot] with Matplotlib."
-            ) from exc
+            raise OptionalDependencyError("Publication plots require CodonLens[plot] with Matplotlib.") from exc
         return mpl
 
     @staticmethod
@@ -635,11 +689,24 @@ class PublicationPlotManager:
         title: str = "Ordination",
         group_label: str = "Genotype",
     ) -> Any:
-        """Plot grouped two-dimensional scores with centroid standard errors.
+        """
+        Plot grouped two-dimensional scores with centroid standard errors.
 
         Individual samples are shown with color and shape encoding. Larger
         black-edged points show group centroids, and error bars represent the
         standard error independently along both axes.
+
+        Args:
+            scores (list[list[float]]): Two-dimensional ordination coordinates, one row per sample.
+            labels (list[str]): Sample label per row.
+            groups (list[str]): Group label per row, used for color and shape.
+            x_label (str): Label for the horizontal axis. Defaults to 'Axis 1'.
+            y_label (str): Label for the vertical axis. Defaults to 'Axis 2'.
+            title (str): Figure title. Defaults to 'Ordination'.
+            group_label (str): Legend heading for the group encoding. Defaults to 'Genotype'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
         """
 
         if not (len(scores) == len(labels) == len(groups)) or not scores:
@@ -668,7 +735,9 @@ class PublicationPlotManager:
                     label=f"{group} (n={len(values)})",
                 )
                 centroid = values.mean(axis=0)
-                standard_error = values.std(axis=0, ddof=1) / math.sqrt(len(values)) if len(values) > 1 else [0, 0]
+                standard_error = (
+                    values.std(axis=0, ddof=1) / math.sqrt(len(values)) if len(values) > 1 else [0, 0]
+                )
                 axis.errorbar(
                     centroid[0],
                     centroid[1],
@@ -700,12 +769,24 @@ class PublicationPlotManager:
         title: str = "Metric distributions",
         columns: int = 2,
     ) -> Any:
-        """Create box-and-point panels for numeric metrics grouped by metadata.
+        """
+        Create box-and-point panels for numeric metrics grouped by metadata.
 
         Boxes show the median and interquartile range; whiskers follow the
         conventional 1.5-IQR rule. Every observation is overlaid using
         deterministic horizontal jitter, and each category label includes its
         sample size.
+
+        Args:
+            rows (list[dict[str, Any]]): Flattened per-sample records holding the metrics and the grouping
+                field.
+            metrics (list[str]): Metric names drawn as separate panels.
+            group (str): Field whose values define the groups compared within each panel.
+            title (str): Figure title. Defaults to 'Metric distributions'.
+            columns (int): Number of panel columns in the grid. Defaults to 2.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
         """
 
         if not rows or not metrics:
@@ -727,7 +808,11 @@ class PublicationPlotManager:
             for panel_index, metric in enumerate(metrics):
                 axis = axes.flat[panel_index]
                 values = [
-                    [float(row[metric]) for row in rows if str(row[group]) == name and row.get(metric) is not None]
+                    [
+                        float(row[metric])
+                        for row in rows
+                        if str(row[group]) == name and row.get(metric) is not None
+                    ]
                     for name in group_names
                 ]
                 boxes = axis.boxplot(values, patch_artist=True, widths=0.55, showfliers=False)
@@ -767,13 +852,22 @@ class PublicationPlotManager:
         group_key: str,
         threshold: float = 1.6,
     ) -> dict[str, Any]:
-        """Return exact overlaps of preferred codons across metadata groups.
+        """
+        Return exact overlaps of preferred codons across metadata groups.
 
         A codon belongs to a group's preferred set when its group-mean RSCU is
         greater than or equal to ``threshold``. Each intersection is exact: a
         codon assigned to groups A and B is absent from every other displayed
         group. The structured result supports auditable tables as well as the
         UpSet-style visualization.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            threshold (float): Group-mean RSCU above which a codon counts as preferred. Defaults to 1.6.
+
+        Returns:
+            dict[str, Any]: Exact intersection sizes and codon membership for every combination of groups.
         """
 
         if not results:
@@ -790,7 +884,8 @@ class PublicationPlotManager:
             preferred[group] = {
                 codon
                 for codon in codons
-                if sum(result.rscu.get(codon, 0.0) for result in grouped[group]) / len(grouped[group]) >= threshold
+                if sum(result.rscu.get(codon, 0.0) for result in grouped[group]) / len(grouped[group])
+                >= threshold
             }
 
         memberships: dict[tuple[str, ...], list[str]] = defaultdict(list)
@@ -836,12 +931,23 @@ class PublicationPlotManager:
         max_intersections: int = 20,
         title: str = "Shared preferred-codon signatures",
     ) -> Any:
-        """Plot exact preferred-codon intersections in an UpSet-style layout.
+        """
+        Plot exact preferred-codon intersections in an UpSet-style layout.
 
         The upper bars report the number of codons in each exact intersection,
         the matrix identifies participating metadata groups, and the left bars
         report each group's total preferred-codon set size. This avoids the
         area-comparison problems of multi-set Venn diagrams.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            threshold (float): Group-mean RSCU above which a codon counts as preferred. Defaults to 1.6.
+            max_intersections (int): Maximum number of intersections drawn, largest first. Defaults to 20.
+            title (str): Figure title. Defaults to 'Shared preferred-codon signatures'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
         """
 
         if max_intersections < 1:
@@ -932,10 +1038,7 @@ class PublicationPlotManager:
                     )
             matrix_axis.set_yticks(
                 y_positions,
-                [
-                    f"{group['name']} (n={group['sample_count']})"
-                    for group in groups
-                ],
+                [f"{group['name']} (n={group['sample_count']})" for group in groups],
             )
             matrix_axis.set_xticks(x_positions, [str(item["rank"]) for item in intersections])
             matrix_axis.set_xlabel("Intersection rank (see companion TSV for codons)")
@@ -967,7 +1070,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "RSCU signature similarity",
     ) -> Any:
-        """Plot cosine similarity among group-mean 59-codon RSCU profiles."""
+        """
+        Plot cosine similarity among group-mean 59-codon RSCU profiles.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'RSCU signature similarity'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -1033,7 +1146,18 @@ class PublicationPlotManager:
         max_loadings: int = 10,
         title: str = "RSCU principal-component biplot",
     ) -> Any:
-        """Plot standardized 59-codon RSCU scores and influential codons."""
+        """
+        Plot standardized 59-codon RSCU scores and influential codons.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            max_loadings (int): Number of most influential codon loadings drawn. Defaults to 10.
+            title (str): Figure title. Defaults to 'RSCU principal-component biplot'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if len(results) < 3:
             raise ValueError("RSCU PCA requires at least three sequences.")
@@ -1048,7 +1172,9 @@ class PublicationPlotManager:
             if amino_acid != "*" and len(family) > 1
             for codon in family
         )
-        matrix = np.asarray([[result.rscu.get(codon, 0.0) for codon in codons] for result in results], dtype=float)
+        matrix = np.asarray(
+            [[result.rscu.get(codon, 0.0) for codon in codons] for result in results], dtype=float
+        )
         standard_deviation = matrix.std(axis=0, ddof=1)
         retained = standard_deviation > 0
         if int(retained.sum()) < 2:
@@ -1161,7 +1287,16 @@ class PublicationPlotManager:
         *,
         title: str | None = None,
     ) -> Any:
-        """Plot a reference-dependent sliding-window CAI profile."""
+        """
+        Plot a reference-dependent sliding-window CAI profile.
+
+        Args:
+            result (AnalysisResult): Single analysis result carrying a sliding-window CAI profile.
+            title (str | None): Figure title. None derives it from the sequence identifier.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         values = result.sliding_windows.get("cai", [])
         if not values:
@@ -1194,7 +1329,17 @@ class PublicationPlotManager:
         metrics: list[str] | None = None,
         title: str = "Codon-analysis metric correlations",
     ) -> Any:
-        """Plot Pearson correlations among variable scalar analysis metrics."""
+        """
+        Plot Pearson correlations among variable scalar analysis metrics.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            metrics (list[str] | None): Metric names correlated. None uses every scalar metric that varies.
+            title (str): Figure title. Defaults to 'Codon-analysis metric correlations'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if len(results) < 3:
             raise ValueError("Metric correlations require at least three sequences.")
@@ -1252,7 +1397,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Multi-host codon-adaptation landscape",
     ) -> Any:
-        """Plot CAI against RCDI for every host, with SiD encoded by area."""
+        """
+        Plot CAI against RCDI for every host, with SiD encoded by area.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Multi-host codon-adaptation landscape'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results or not any(result.host_comparisons for result in results):
             raise ValueError("Host-adaptation landscapes require at least one host reference.")
@@ -1337,7 +1492,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Mean dinucleotide observed/expected ratios",
     ) -> Any:
-        """Plot mean O/E ratios for all 16 dinucleotides by metadata group."""
+        """
+        Plot mean O/E ratios for all 16 dinucleotides by metadata group.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Mean dinucleotide observed/expected ratios'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -1361,10 +1526,14 @@ class PublicationPlotManager:
             rows.append(row_values)
         matrix = np.asarray(rows, dtype=float)
         with mpl.rc_context(self._RC_STYLE):
-            figure, axis = plt.subplots(figsize=(7.2, max(2.6, 0.58 * len(group_names))), constrained_layout=True)
+            figure, axis = plt.subplots(
+                figsize=(7.2, max(2.6, 0.58 * len(group_names))), constrained_layout=True
+            )
             image = axis.imshow(matrix, cmap="BrBG", vmin=0.65, vmax=1.35, aspect="auto")
             axis.set_xticks(range(len(dinucleotides)), dinucleotides, rotation=45, ha="right")
-            axis.set_yticks(range(len(group_names)), [f"{name} (n={len(grouped[name])})" for name in group_names])
+            axis.set_yticks(
+                range(len(group_names)), [f"{name} (n={len(grouped[name])})" for name in group_names]
+            )
             axis.set_xlabel("Dinucleotide")
             axis.set_ylabel(self._format_group_label(group_key))
             axis.set_title(title)
@@ -1389,7 +1558,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Mean relative synonymous codon usage",
     ) -> Any:
-        """Plot group-mean RSCU values for all available sense codons."""
+        """
+        Plot group-mean RSCU values for all available sense codons.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Mean relative synonymous codon usage'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -1408,10 +1587,16 @@ class PublicationPlotManager:
             dtype=float,
         )
         with mpl.rc_context(self._RC_STYLE):
-            figure, axis = plt.subplots(figsize=(10.0, max(2.7, 0.58 * len(group_names))), constrained_layout=True)
-            image = axis.imshow(matrix, cmap="viridis", vmin=0.0, vmax=max(2.0, float(matrix.max())), aspect="auto")
+            figure, axis = plt.subplots(
+                figsize=(10.0, max(2.7, 0.58 * len(group_names))), constrained_layout=True
+            )
+            image = axis.imshow(
+                matrix, cmap="viridis", vmin=0.0, vmax=max(2.0, float(matrix.max())), aspect="auto"
+            )
             axis.set_xticks(range(len(codons)), codons, rotation=90)
-            axis.set_yticks(range(len(group_names)), [f"{name} (n={len(grouped[name])})" for name in group_names])
+            axis.set_yticks(
+                range(len(group_names)), [f"{name} (n={len(grouped[name])})" for name in group_names]
+            )
             axis.set_xlabel("Codon")
             axis.set_ylabel(self._format_group_label(group_key))
             axis.set_title(title)
@@ -1426,7 +1611,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Evolutionary codon-usage diagnostics",
     ) -> Any:
-        """Create ENC-GC3, neutrality, and PR2 panels by metadata group."""
+        """
+        Create ENC-GC3, neutrality, and PR2 panels by metadata group.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Evolutionary codon-usage diagnostics'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -1438,7 +1633,9 @@ class PublicationPlotManager:
             figure, axes = plt.subplots(1, 3, figsize=(10.8, 3.5), constrained_layout=True)
             group_names = sorted({str(result.metadata.get(group_key, "Unknown")) for result in results})
             for index, group in enumerate(group_names):
-                selected = [result for result in results if str(result.metadata.get(group_key, "Unknown")) == group]
+                selected = [
+                    result for result in results if str(result.metadata.get(group_key, "Unknown")) == group
+                ]
                 color = self.COLORS[index % len(self.COLORS)]
                 marker = self.MARKERS[index % len(self.MARKERS)]
                 common = {
@@ -1490,7 +1687,9 @@ class PublicationPlotManager:
             axes[1].set(xlabel="GC3", ylabel="GC12", title="Neutrality")
             axes[2].set(xlabel="A3/(A3+T3)", ylabel="G3/(G3+C3)", title="PR2")
             for index, axis in enumerate(axes):
-                axis.text(-0.16, 1.08, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11)
+                axis.text(
+                    -0.16, 1.08, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11
+                )
                 self._clean_axes(axis)
             handles, labels = axes[0].get_legend_handles_labels()
             figure.legend(
@@ -1511,11 +1710,20 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Relative synonymous codon usage profiles",
     ) -> Any:
-        """Plot group-mean 59-codon RSCU profiles with standard errors.
+        """
+        Plot group-mean 59-codon RSCU profiles with standard errors.
 
         Codons are arranged by amino-acid family and colored by their third
         nucleotide. Horizontal reference lines identify the conventional
         underrepresentation (0.6) and preference (1.6) thresholds.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Relative synonymous codon usage profiles'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
         """
 
         if not results:
@@ -1544,13 +1752,17 @@ class PublicationPlotManager:
             )
             for panel, group in enumerate(groups):
                 axis = axes[panel, 0]
-                selected = [result for result in results if str(result.metadata.get(group_key, "Unknown")) == group]
+                selected = [
+                    result for result in results if str(result.metadata.get(group_key, "Unknown")) == group
+                ]
                 means = []
                 errors = []
                 for _, codon in codon_rows:
                     values = np.asarray([result.rscu.get(codon, 0.0) for result in selected], dtype=float)
                     means.append(float(values.mean()))
-                    errors.append(float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else 0.0)
+                    errors.append(
+                        float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else 0.0
+                    )
                 axis.bar(
                     positions,
                     means,
@@ -1583,7 +1795,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Dinucleotide observed/expected profiles",
     ) -> Any:
-        """Plot all 16 group-mean dinucleotide O/E ratios with SEM bars."""
+        """
+        Plot all 16 group-mean dinucleotide O/E ratios with SEM bars.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Dinucleotide observed/expected profiles'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -1596,7 +1818,9 @@ class PublicationPlotManager:
         with mpl.rc_context(self._RC_STYLE):
             figure, axis = plt.subplots(figsize=(8.2, 3.9), constrained_layout=True)
             for index, (group, offset) in enumerate(zip(groups, offsets, strict=True)):
-                selected = [result for result in results if str(result.metadata.get(group_key, "Unknown")) == group]
+                selected = [
+                    result for result in results if str(result.metadata.get(group_key, "Unknown")) == group
+                ]
                 means = []
                 errors = []
                 for pair in pairs:
@@ -1608,7 +1832,9 @@ class PublicationPlotManager:
                     if valid_odds:
                         values = np.asarray(valid_odds, dtype=float)
                         means.append(float(values.mean()))
-                        errors.append(float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else 0.0)
+                        errors.append(
+                            float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else 0.0
+                        )
                     else:
                         means.append(float("nan"))
                         errors.append(0.0)
@@ -1638,7 +1864,17 @@ class PublicationPlotManager:
         group_key: str,
         title: str = "Nucleotide composition and codon bias",
     ) -> Any:
-        """Create four panels summarizing composition, positional bias, and ENC."""
+        """
+        Create four panels summarizing composition, positional bias, and ENC.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups.
+            title (str): Figure title. Defaults to 'Nucleotide composition and codon bias'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -1647,7 +1883,16 @@ class PublicationPlotManager:
         groups = sorted({str(result.metadata.get(group_key, "Unknown")) for result in results})
 
         def significance_label(samples: list[list[float]]) -> str:
-            """Return an overall Kruskal-Wallis significance label when possible."""
+            """
+            Return an overall Kruskal-Wallis significance label when possible.
+
+            Args:
+                samples (list[list[float]]): Observation lists, one per group.
+
+            Returns:
+                str: Asterisk significance label from an overall Kruskal-Wallis test, or an empty string when
+                    the test cannot be run.
+            """
 
             non_empty = [sample for sample in samples if sample]
             if len(non_empty) < 2 or len({value for sample in non_empty for value in sample}) <= 1:
@@ -1669,18 +1914,31 @@ class PublicationPlotManager:
             return "ns"
 
         def grouped_bars(axis: Any, keys: list[str], labels: list[str], ylabel: str) -> None:
+            """
+            Draw grouped mean bars with SEM whiskers and significance labels onto one axis.
+
+            Args:
+                axis (Any): Matplotlib axis the bars are drawn onto.
+                keys (list[str]): Metric keys plotted along the axis.
+                labels (list[str]): Tick labels matching keys.
+                ylabel (str): Label for the vertical axis.
+            """
             positions = np.arange(len(keys), dtype=float)
             width = 0.72 / len(groups)
             samples_by_key: dict[str, list[list[float]]] = {key: [] for key in keys}
             upper_by_key: dict[str, float] = {key: 0.0 for key in keys}
             for group_index, group in enumerate(groups):
-                selected = [result for result in results if str(result.metadata.get(group_key, "Unknown")) == group]
+                selected = [
+                    result for result in results if str(result.metadata.get(group_key, "Unknown")) == group
+                ]
                 means = []
                 errors = []
                 for key in keys:
                     values = np.asarray([float(result.metrics[key]) * 100 for result in selected], dtype=float)
                     means.append(float(values.mean()))
-                    errors.append(float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else 0.0)
+                    errors.append(
+                        float(values.std(ddof=1) / math.sqrt(len(values))) if len(values) > 1 else 0.0
+                    )
                     samples_by_key[key].append(values.tolist())
                     upper_by_key[key] = max(upper_by_key[key], means[-1] + errors[-1])
                 offset = (group_index - (len(groups) - 1) / 2) * width
@@ -1698,7 +1956,9 @@ class PublicationPlotManager:
             for position, key in zip(positions, keys, strict=True):
                 label = significance_label(samples_by_key[key])
                 if label:
-                    axis.text(position, upper_by_key[key] + span * 0.035, label, ha="center", va="bottom", fontsize=7)
+                    axis.text(
+                        position, upper_by_key[key] + span * 0.035, label, ha="center", va="bottom", fontsize=7
+                    )
             axis.set_xticks(positions, labels)
             axis.set_ylabel(ylabel)
             self._clean_axes(axis)
@@ -1717,7 +1977,11 @@ class PublicationPlotManager:
             random = np.random.default_rng(1)
             enc_axis = axes[1, 1]
             enc_values = [
-                [result.metrics["enc"] for result in results if str(result.metadata.get(group_key, "Unknown")) == group]
+                [
+                    result.metrics["enc"]
+                    for result in results
+                    if str(result.metadata.get(group_key, "Unknown")) == group
+                ]
                 for group in groups
             ]
             boxes = enc_axis.boxplot(enc_values, patch_artist=True, widths=0.55, showfliers=False)
@@ -1777,7 +2041,9 @@ class PublicationPlotManager:
                 color="#4D4D4D",
             )
             for index, axis in enumerate(axes.flat):
-                axis.text(-0.14, 1.07, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11)
+                axis.text(
+                    -0.14, 1.07, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11
+                )
             return figure
 
     def lda_evaluation(
@@ -1788,7 +2054,18 @@ class PublicationPlotManager:
         title: str = "Linear discriminant analysis",
         group_label: str = "Class",
     ) -> Any:
-        """Plot an LDA projection beside its held-out confusion matrix."""
+        """
+        Plot an LDA projection beside its held-out confusion matrix.
+
+        Args:
+            analysis (dict[str, Any]): Fitted discriminant output holding projections and the confusion matrix.
+            groups (list[str]): Class label per sample.
+            title (str): Figure title. Defaults to 'Linear discriminant analysis'.
+            group_label (str): Legend heading for the class encoding. Defaults to 'Class'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         projection = analysis.get("projection", [])
         if not projection or len(projection) != len(groups):
@@ -1802,7 +2079,9 @@ class PublicationPlotManager:
         with mpl.rc_context(self._RC_STYLE):
             figure, axes = plt.subplots(1, 2, figsize=(8.2, 3.8), constrained_layout=True)
             for index, group in enumerate(classes):
-                selected = np.asarray([position for position, value in enumerate(groups) if str(value) == group])
+                selected = np.asarray(
+                    [position for position, value in enumerate(groups) if str(value) == group]
+                )
                 axes[0].scatter(
                     coordinates[selected, 0],
                     coordinates[selected, 1],
@@ -1831,11 +2110,15 @@ class PublicationPlotManager:
             )
             for row in range(matrix.shape[0]):
                 for column in range(matrix.shape[1]):
-                    axes[1].text(column, row, f"{int(matrix[row, column])}", ha="center", va="center", fontsize=9)
+                    axes[1].text(
+                        column, row, f"{int(matrix[row, column])}", ha="center", va="center", fontsize=9
+                    )
             figure.colorbar(image, ax=axes[1], fraction=0.045, pad=0.03, label="Test samples")
             figure.suptitle(title, fontsize=11, fontweight="bold")
             for index, axis in enumerate(axes):
-                axis.text(-0.16, 1.08, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11)
+                axis.text(
+                    -0.16, 1.08, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11
+                )
             return figure
 
     def host_adaptation(
@@ -1847,7 +2130,19 @@ class PublicationPlotManager:
         host_key: str,
         title: str = "Host adaptation",
     ) -> Any:
-        """Plot host metrics by group with observations, means, and SEM."""
+        """
+        Plot host metrics by group with observations, means, and SEM.
+
+        Args:
+            rows (list[dict[str, Any]]): Flattened per-sample host comparison records.
+            metrics (list[str]): Host metric names drawn as separate panels.
+            group_key (str): Field whose values define the groups compared.
+            host_key (str): Field naming the host each row refers to.
+            title (str): Figure title. Defaults to 'Host adaptation'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not rows or not metrics:
             raise ValueError("rows and metrics must be non-empty.")
@@ -1859,7 +2154,9 @@ class PublicationPlotManager:
         host_positions = np.arange(len(hosts), dtype=float)
         offsets = np.linspace(-0.22, 0.22, len(groups)) if len(groups) > 1 else np.asarray([0.0])
         with mpl.rc_context(self._RC_STYLE):
-            figure, axes = plt.subplots(1, len(metrics), figsize=(4.4 * len(metrics), 3.8), constrained_layout=True)
+            figure, axes = plt.subplots(
+                1, len(metrics), figsize=(4.4 * len(metrics), 3.8), constrained_layout=True
+            )
             axes = np.atleast_1d(axes)
             for panel, metric in enumerate(metrics):
                 axis = axes[panel]
@@ -1903,7 +2200,9 @@ class PublicationPlotManager:
                 axis.set_xticks(host_positions, hosts, rotation=25, ha="right")
                 axis.set(xlabel="Host", ylabel=self.METRIC_LABELS.get(metric.lower(), metric), title=metric)
                 self._clean_axes(axis)
-                axis.text(-0.15, 1.08, chr(65 + panel), transform=axis.transAxes, fontweight="bold", fontsize=11)
+                axis.text(
+                    -0.15, 1.08, chr(65 + panel), transform=axis.transAxes, fontweight="bold", fontsize=11
+                )
             axes[0].legend(frameon=False, title=self._format_group_label(group_key))
             figure.suptitle(title, fontsize=11, fontweight="bold")
             return figure
@@ -1914,12 +2213,21 @@ class PublicationPlotManager:
         *,
         title: str = "Method Validation: Bland-Altman and Residual Agreement",
     ) -> Any:
-        """Create multi-panel Bland-Altman and residual agreement plots.
+        """
+        Create multi-panel Bland-Altman and residual agreement plots.
 
         Each dictionary in ``panels`` must supply:
         - ``metric``: str metric label (e.g. 'CAI', 'ENC', 'RSCU', 'GC3s')
         - ``reference``: list[float] reference or benchmark values
-        - ``tool``: list[float] CodonKit calculated values
+        - ``tool``: list[float] CodonLens calculated values
+
+        Args:
+            panels (list[dict[str, Any]]): One mapping per panel, each supplying the metric label and the paired
+                measurements compared.
+            title (str): Figure title. Defaults to 'Method Validation: Bland-Altman and Residual Agreement'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
         """
 
         if not panels:
@@ -1954,17 +2262,27 @@ class PublicationPlotManager:
                 r_squared = float(correlation**2)
 
                 axis.scatter(means, diffs, s=16, color="#0072B2", alpha=0.7, edgecolor="white", linewidth=0.3)
-                axis.axhline(bias, color="#D55E00", linewidth=1.2, linestyle="-", label=f"Mean bias: {bias:+.4f}")
                 axis.axhline(
-                    upper_loa, color="#009E73", linewidth=1.0, linestyle="--", label=f"+1.96 SD: {upper_loa:+.4f}"
+                    bias, color="#D55E00", linewidth=1.2, linestyle="-", label=f"Mean bias: {bias:+.4f}"
                 )
                 axis.axhline(
-                    lower_loa, color="#009E73", linewidth=1.0, linestyle="--", label=f"-1.96 SD: {lower_loa:+.4f}"
+                    upper_loa,
+                    color="#009E73",
+                    linewidth=1.0,
+                    linestyle="--",
+                    label=f"+1.96 SD: {upper_loa:+.4f}",
+                )
+                axis.axhline(
+                    lower_loa,
+                    color="#009E73",
+                    linewidth=1.0,
+                    linestyle="--",
+                    label=f"-1.96 SD: {lower_loa:+.4f}",
                 )
 
                 metric_name = panel.get("metric", f"Metric {index + 1}")
                 axis.set_xlabel(f"Mean ({metric_name})")
-                axis.set_ylabel("Difference (CodonKit - Ref)")
+                axis.set_ylabel("Difference (CodonLens - Ref)")
                 axis.set_title(f"{metric_name} (R² = {r_squared:.4f}, n = {len(ref)})")
                 axis.legend(frameon=False, fontsize=6.5, loc="upper right")
                 self._clean_axes(axis)
@@ -1974,7 +2292,9 @@ class PublicationPlotManager:
 
             figure.suptitle(title, fontsize=11, fontweight="bold")
             for index, axis in enumerate(axes.flat[: len(panels)]):
-                axis.text(-0.15, 1.08, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11)
+                axis.text(
+                    -0.15, 1.08, chr(65 + index), transform=axis.transAxes, fontweight="bold", fontsize=11
+                )
             return figure
 
     def repeated_cv_distribution(
@@ -1983,7 +2303,16 @@ class PublicationPlotManager:
         *,
         title: str = "Repeated Grouped Cross-Validation Distributions",
     ) -> Any:
-        """Plot fold-level accuracy distributions across repeated CV iterations."""
+        """
+        Plot fold-level accuracy distributions across repeated CV iterations.
+
+        Args:
+            lda_output (dict[str, Any]): Repeated grouped cross-validation output holding per-fold accuracies.
+            title (str): Figure title. Defaults to 'Repeated Grouped Cross-Validation Distributions'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         fold_results = lda_output.get("fold_results", [])
         if not fold_results:
@@ -1993,7 +2322,11 @@ class PublicationPlotManager:
         with mpl.rc_context(self._RC_STYLE):
             figure, axis = plt.subplots(figsize=(6.5, 3.6), constrained_layout=True)
 
-            metrics = [("accuracy", "Accuracy"), ("balanced_accuracy", "Balanced Accuracy"), ("macro_f1", "Macro F1")]
+            metrics = [
+                ("accuracy", "Accuracy"),
+                ("balanced_accuracy", "Balanced Accuracy"),
+                ("macro_f1", "Macro F1"),
+            ]
             positions = np.arange(len(metrics))
             data = [[float(row[key]) * 100 for row in fold_results] for key, _ in metrics]
 
@@ -2047,7 +2380,18 @@ class PublicationPlotManager:
         max_codons: int = 12,
         title: str = "Correspondence analysis of synonymous codon usage",
     ) -> Any:
-        """Plot a 59-codon correspondence-analysis biplot of samples and top codons."""
+        """
+        Plot a 59-codon correspondence-analysis biplot of samples and top codons.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups. Defaults to 'genotype'.
+            max_codons (int): Number of most contributing codons labeled. Defaults to 12.
+            title (str): Figure title. Defaults to 'Correspondence analysis of synonymous codon usage'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if len(results) < 3:
             raise ValueError("Correspondence analysis requires at least three sequences.")
@@ -2189,7 +2533,9 @@ class PublicationPlotManager:
                 if base in present_bases
             ]
             if base_handles:
-                axis.legend(handles=base_handles, frameon=False, title="Codon 3rd base", loc="lower left", ncol=2)
+                axis.legend(
+                    handles=base_handles, frameon=False, title="Codon 3rd base", loc="lower left", ncol=2
+                )
             self._clean_axes(axis)
             return figure
 
@@ -2202,7 +2548,19 @@ class PublicationPlotManager:
         metric: str = "euclidean",
         title: str = "Hierarchically clustered 59-codon RSCU heatmap",
     ) -> Any:
-        """Plot a two-way hierarchically clustered 59-codon RSCU heatmap with group strip."""
+        """
+        Plot a two-way hierarchically clustered 59-codon RSCU heatmap with group strip.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field drawn as the group color strip. Defaults to 'genotype'.
+            method (str): SciPy linkage method. Defaults to 'average'.
+            metric (str): Pairwise distance metric. Defaults to 'euclidean'.
+            title (str): Figure title. Defaults to 'Hierarchically clustered 59-codon RSCU heatmap'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if len(results) < 2:
             raise ValueError("RSCU clustermap requires at least two sequences.")
@@ -2210,7 +2568,7 @@ class PublicationPlotManager:
             from scipy.cluster.hierarchy import dendrogram, leaves_list, linkage
         except ImportError as exc:
             raise OptionalDependencyError(
-                "Hierarchical clustermaps require CodonKit[analysis] with SciPy."
+                "Hierarchical clustermaps require CodonLens[analysis] with SciPy."
             ) from exc
         plt, np = self._matplotlib()
         mpl = self._mpl()
@@ -2347,7 +2705,20 @@ class PublicationPlotManager:
         null_summary: Mapping[str, Mapping[str, float | None]] | None = None,
         title: str = "Positional dinucleotide observed/expected profiles",
     ) -> Any:
-        """Plot Overall, Pos 1-2, Pos 2-3, and Pos 3-1 (bridge) dinucleotide O/E across groups."""
+        """
+        Plot Overall, Pos 1-2, Pos 2-3, and Pos 3-1 (bridge) dinucleotide O/E across groups.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups. Defaults to 'genotype'.
+            pairs (Sequence[str]): Dinucleotides drawn as separate panels.
+            null_summary (Mapping[str, Mapping[str, float | None]] | None): Synonymous-shuffle null ratios
+                overlaid as reference lines. None omits them.
+            title (str): Figure title. Defaults to 'Positional dinucleotide observed/expected profiles'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -2393,9 +2764,7 @@ class PublicationPlotManager:
                             label="95% shuffle null",
                         )
                 for grp_idx, (group, offset) in enumerate(zip(groups, offsets, strict=True)):
-                    selected = [
-                        res for res in results if str(res.metadata.get(group_key, "Unknown")) == group
-                    ]
+                    selected = [res for res in results if str(res.metadata.get(group_key, "Unknown")) == group]
                     per_result = [_extract_positional_dinucleotide_oe(res, pair) for res in selected]
                     means: list[float] = []
                     sems: list[float] = []
@@ -2424,8 +2793,12 @@ class PublicationPlotManager:
                         label=f"{group} (n={len(selected)})",
                         zorder=3,
                     )
-                axis.axhline(1.25, color="#B2182B", linestyle="--", linewidth=0.85, label="Overrepresented (>1.25)")
-                axis.axhline(0.78, color="#666666", linestyle=":", linewidth=0.85, label="Underrepresented (<0.78)")
+                axis.axhline(
+                    1.25, color="#B2182B", linestyle="--", linewidth=0.85, label="Overrepresented (>1.25)"
+                )
+                axis.axhline(
+                    0.78, color="#666666", linestyle=":", linewidth=0.85, label="Underrepresented (<0.78)"
+                )
                 axis.axhline(1.0, color="#D9D9D9", linestyle="-", linewidth=0.5, zorder=0)
                 axis.set_xticks(x_positions, [label for _, label in categories])
                 axis.set_ylabel("Observed/expected ratio")
@@ -2469,7 +2842,19 @@ class PublicationPlotManager:
         window_key: str = "cai",
         title: str = "5' to 3' metagene adaptation profile",
     ) -> Any:
-        """Plot 5'-to-3' group-mean sliding-window adaptation trajectory with ±1 SEM ribbon."""
+        """
+        Plot 5'-to-3' group-mean sliding-window adaptation trajectory with ±1 SEM ribbon.
+
+        Args:
+            results (list[AnalysisResult]): Analysis results to plot.
+            group_key (str): Metadata field whose values define the plotted groups. Defaults to 'genotype'.
+            max_codons (int): Number of 5' codon positions plotted. Defaults to 50.
+            window_key (str): Sliding-window metric plotted along the ramp. Defaults to 'cai'.
+            title (str): Figure title. Defaults to "5' to 3' metagene adaptation profile".
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         if not results:
             raise ValueError("results must be non-empty.")
@@ -2529,7 +2914,9 @@ class PublicationPlotManager:
                     label=f"{group} (n={group_seq_counts[group]})",
                     zorder=3,
                 )
-                axis.fill_between(xs, means - sems, means + sems, color=color, alpha=0.20, linewidth=0, zorder=2)
+                axis.fill_between(
+                    xs, means - sems, means + sems, color=color, alpha=0.20, linewidth=0, zorder=2
+                )
 
             ylabel = self.METRIC_LABELS.get(
                 window_key.lower(),
@@ -2548,7 +2935,17 @@ class PublicationPlotManager:
         *,
         title: str = "Putative optimal codon discovery (ΔRSCU)",
     ) -> Any:
-        """Plot ΔRSCU versus -log10(FDR q-value) highlighting GC/AT ending and optimal codons."""
+        """
+        Plot ΔRSCU versus -log10(FDR q-value) highlighting GC/AT ending and optimal codons.
+
+        Args:
+            optimal_analysis (Mapping[str, Any]): Optimal-codon discovery output holding delta-RSCU values and
+                adjusted P values.
+            title (str): Figure title. Defaults to 'Putative optimal codon discovery (delta-RSCU)'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         codons_data = list(optimal_analysis.get("codons", []))
         if not codons_data:
@@ -2683,7 +3080,17 @@ class PublicationPlotManager:
         window: int = 15,
         title: str = "Synonymous sequence design trade-offs",
     ) -> Any:
-        """Plot candidate GC-vs-CAI trade-offs, sliding-window GC%, and wild-type comparison."""
+        """
+        Plot candidate GC-vs-CAI trade-offs, sliding-window GC%, and wild-type comparison.
+
+        Args:
+            opt_result (Any): Synonymous design result holding the ranked candidates.
+            window (int): Sliding-window width in codons for the GC profile. Defaults to 15.
+            title (str): Figure title. Defaults to 'Synonymous sequence design trade-offs'.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered plot.
+        """
 
         candidates = list(getattr(opt_result, "candidates", []))
         source_sequence = str(getattr(opt_result, "source_sequence", ""))
@@ -2819,7 +3226,17 @@ class PublicationPlotManager:
             return figure
 
     def save(self, figure: Any, path: str | Path, *, dpi: int = 600) -> Path:
-        """Save a publication figure as PNG, TIFF, PDF, or SVG."""
+        """
+        Save a publication figure as PNG, TIFF, PDF, or SVG.
+
+        Args:
+            figure (Any): Rendered Matplotlib figure to write.
+            path (str | Path): Destination file path; the extension selects PNG, TIFF, PDF, or SVG.
+            dpi (int): Raster resolution in dots per inch. Defaults to 600.
+
+        Returns:
+            Path: Path to the file that was written.
+        """
 
         destination = Path(path)
         if destination.suffix.lower() not in {".png", ".tif", ".tiff", ".pdf", ".svg"}:

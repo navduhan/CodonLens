@@ -1,3 +1,6 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Tests for FASTA, table, GenBank, ZIP, metadata, and duplicate parsing behavior."""
 
 import zipfile
@@ -5,11 +8,11 @@ from io import StringIO
 
 import pytest
 
-from codonkit.analyzer import CodonAnalyzer
-from codonkit.exceptions import ReferenceDataError, SequenceValidationError
-from codonkit.genetic_code import GeneticCode
-from codonkit.parsers import SequenceParser
-from codonkit.references import ReferenceManager
+from codonlens.analyzer import CodonAnalyzer
+from codonlens.exceptions import ReferenceDataError, SequenceValidationError
+from codonlens.genetic_code import GeneticCode
+from codonlens.parsers import SequenceParser
+from codonlens.references import ReferenceManager
 
 
 def test_multifasta_and_descriptions() -> None:
@@ -92,9 +95,15 @@ def test_parse_genbank_disambiguates_duplicate_locus_tags(tmp_path) -> None:
         annotations={"molecule_type": "DNA"},
     )
     rec1.features = [
-        SeqFeature(FeatureLocation(0, 9, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}),
-        SeqFeature(FeatureLocation(9, 18, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}),
-        SeqFeature(FeatureLocation(18, 27, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}),
+        SeqFeature(
+            FeatureLocation(0, 9, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}
+        ),
+        SeqFeature(
+            FeatureLocation(9, 18, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}
+        ),
+        SeqFeature(
+            FeatureLocation(18, 27, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}
+        ),
     ]
     rec2 = SeqRecord(
         Seq("ATGGGGTAA"),
@@ -104,7 +113,9 @@ def test_parse_genbank_disambiguates_duplicate_locus_tags(tmp_path) -> None:
         annotations={"molecule_type": "DNA"},
     )
     rec2.features = [
-        SeqFeature(FeatureLocation(0, 9, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}),
+        SeqFeature(
+            FeatureLocation(0, 9, strand=1), type="CDS", qualifiers={"locus_tag": ["GENE_A"], "gene": ["A"]}
+        ),
     ]
     gb_path = tmp_path / "multi.gb"
     with gb_path.open("w", encoding="utf-8") as handle:
@@ -114,9 +125,7 @@ def test_parse_genbank_disambiguates_duplicate_locus_tags(tmp_path) -> None:
     assert [rec.identifier for rec in parsed] == ["GENE_A", "ISO1_GENE_A", "ISO1_GENE_A_3", "ISO2_GENE_A"]
     assert all(rec.metadata["gene"] == "A" for rec in parsed)
     # Downstream batch analysis succeeds because disambiguated IDs are unique
-    results = CodonAnalyzer(
-        config=CodonAnalyzer().config.__class__(strict=False)
-    ).analyze_many(parsed)
+    results = CodonAnalyzer(config=CodonAnalyzer().config.__class__(strict=False)).analyze_many(parsed)
     assert len(results) == 4
 
 
@@ -146,7 +155,7 @@ def test_parse_zip_supports_fasta_csv_tsv_and_ignores_macos_forks(tmp_path) -> N
 
 def test_parse_gff_fasta_spliced_strands_phases_and_embedded_fasta(tmp_path) -> None:
     # Contig 1 (length 26):
-    # + strand spliced CDS: exon1 2..5 ("AATG", phase=1 -> trims 'A' -> "ATG"), exon2 9..14 ("GCTTAA") -> "ATGGCTTAA"
+    # + strand spliced CDS: exon1 2..5 ("AATG", phase=1 -> "ATG") + exon2 9..14 ("GCTTAA")
     # Contig 2 (length 14):
     # - strand spliced CDS:
     #   bases 1..6 = "TTAAGC" -> rc = "GCTTAA" (exon2, 3'-most)
@@ -252,8 +261,8 @@ def test_genbank_transl_table_and_codon_start_regressions(tmp_path) -> None:
     from Bio.SeqFeature import AfterPosition, BeforePosition, FeatureLocation, SeqFeature
     from Bio.SeqRecord import SeqRecord
 
-    from codonkit.analyzer import AnalysisConfig
-    from codonkit.models import ValidationConfig
+    from codonlens.analyzer import AnalysisConfig
+    from codonlens.models import ValidationConfig
 
     # 1. Synthetic CDS annotated for NCBI Table 5 (Invertebrate Mitochondrial):
     #    AGA encodes Ser (S) in table 5, whereas standard table 1 translates AGA as Arg (R).
@@ -296,7 +305,9 @@ def test_genbank_transl_table_and_codon_start_regressions(tmp_path) -> None:
 
     # Explicit conflicting genetic_code=1 must fail rather than silently mis-translating
     strict_code1 = CodonAnalyzer(AnalysisConfig(validation=ValidationConfig(genetic_code=1)))
-    with pytest.raises(SequenceValidationError, match="transl_table=5.*conflicts with configured genetic code 1"):
+    with pytest.raises(
+        SequenceValidationError, match="transl_table=5.*conflicts with configured genetic code 1"
+    ):
         strict_code1.analyze_file(gb_table5)
 
     # 2. Partial CDS with /codon_start=2 (<1..>12):

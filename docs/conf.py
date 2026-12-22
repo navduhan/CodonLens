@@ -1,20 +1,13 @@
-"""Sphinx configuration for the CodonKit documentation.
+# Author: Naveen Duhan
+# Created: 2025-07-22
 
-The configuration is shared by local documentation builds and Read the Docs.
-It keeps the source guides in MyST Markdown while using Sphinx autodoc for the
-public Python API.
-
-:Created: July 22, 2026
-:Updated: July 22, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+"""
+Sphinx configuration for CodonLens documentation (MyST Markdown + Napoleon autodoc).
 """
 
-from __future__ import annotations
+from codonlens import __version__
 
-from codonkit import __version__
-
-project = "CodonKit"
+project = "CodonLens"
 author = "Naveen Duhan"
 copyright = "2026, Naveen Duhan"
 version = __version__
@@ -45,7 +38,7 @@ intersphinx_mapping = {
 }
 
 html_theme = "sphinx_rtd_theme"
-html_title = f"CodonKit {release} documentation"
+html_title = f"CodonLens {release} documentation"
 html_theme_options = {
     "collapse_navigation": False,
     "navigation_depth": 4,
@@ -54,7 +47,7 @@ html_theme_options = {
 html_context = {
     "display_github": True,
     "github_user": "navduhan",
-    "github_repo": "CodonKit",
+    "github_repo": "CodonLens",
     "github_version": "main",
     "conf_py_path": "/docs/",
 }

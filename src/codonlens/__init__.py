@@ -1,37 +1,19 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Package
-
-CodonKit is a Python package for validating coding sequences, calculating
-codon-usage and host-adaptation statistics, performing comparative and
-evolutionary analyses, generating reproducible reports, and designing
-synonymous coding sequences under user-defined constraints.
-
-Features:
-    - FASTA, GenBank, tabular, pasted-sequence, and batch input workflows
-    - CAI, RSCU, ENC, FOP, CBI, RCDI, composition, pair, and motif metrics
-    - Multi-host similarity and composite adaptation analysis
-    - Comparative statistics, clustering, PCA, and evolutionary diagnostics
-    - Reproducible constrained optimization with multiple candidate sequences
-    - Shared Python API and command-line interface with file-based outputs
-
-Scientific interpretation:
-    Codon-usage similarity is descriptive evidence. It is not direct proof of
-    expression, replication, virulence, host switching, transmission, or
-    biological fitness and should be interpreted with experimental context.
-
-:Created: July 20, 2026
-:Updated: November 26, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+CodonLens: Coding-sequence validation, codon-usage and multi-host adaptation analysis,
+comparative and phylogenetic inference, and constrained synonymous sequence design.
 """
 
 from .__version__ import __author__, __email__, __version__
 from .aggregation import CDSAggregator, IsolateAnalysis
 from .analyzer import AnalysisConfig, CodonAnalyzer, analyzer_from_reference_files
 from .comparative import ComparativeAnalyzer
+from .constants import OPTIMIZATION_PRESETS
 from .exceptions import (
     AnalysisError,
-    CodonKitError,
+    CodonLensError,
     OptionalDependencyError,
     ReferenceDataError,
     SequenceValidationError,
@@ -47,7 +29,6 @@ from .metrics import (
 )
 from .models import AnalysisResult, SequenceRecord, ValidationConfig, ValidationIssue, ValidationReport
 from .optimizer import (
-    OPTIMIZATION_PRESETS,
     CodonOptimizer,
     OptimizationCandidate,
     OptimizationConfig,
@@ -68,6 +49,23 @@ from .reporting import ReportGenerator
 from .validation import SequenceValidator
 from .visualization import PlotManager, PublicationPlotManager
 
+
+def main(argv=None):
+    """
+    Lazy package-level CLI entry point (`codonlens = "codonlens:main"`).
+
+    Args:
+        argv (list[str] | None): Command-line arguments to parse. Defaults to None, which reads sys.argv.
+
+    Returns:
+        int: Process exit status code returned by the CLI dispatcher.
+    """
+
+    from codonlens.cli import main as cli_main
+
+    return cli_main(argv)
+
+
 __all__ = [
     "OPTIMIZATION_PRESETS",
     "AdaptationMetrics",
@@ -76,7 +74,7 @@ __all__ = [
     "AnalysisResult",
     "CDSAggregator",
     "CodonAnalyzer",
-    "CodonKitError",
+    "CodonLensError",
     "CodonOptimizer",
     "CodonUsageMetrics",
     "ComparativeAnalyzer",
@@ -114,4 +112,5 @@ __all__ = [
     "__version__",
     "analyzer_from_reference_files",
     "five_prime_stem_score",
+    "main",
 ]

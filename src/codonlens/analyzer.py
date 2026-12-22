@@ -1,23 +1,14 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Analysis Interface
+High-level coding-sequence analysis orchestrator for CodonLens.
 
-This module exposes the primary high-level Python API. :class:`CodonAnalyzer`
-coordinates normalization, validation, intrinsic metrics, optional reference-
-dependent adaptation statistics, multi-host comparisons, simulation, and
-sliding-window profiles while keeping each calculation module independently
-testable.
-
-Classes:
-    - AnalysisConfig: Controls optional analyses and profile resolution.
-    - CodonAnalyzer: Analyze one record, many records, or a supported file.
-
-:Created: July 20, 2026
-:Updated: December 1, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Coordinates per-record validation, translation-table resolution, intrinsic codon-usage
+estimators (Wright ENC, Novembre ENC', Sun ENC), nucleotide and frame-positional
+dinucleotide ratios, codon-pair bias, reference adaptation scores (CAI, RCDI, FOP, CBI,
+sliding-window CAI), multi-host comparisons, and boundary-safe multi-CDS pooling.
 """
-
-from __future__ import annotations
 
 import hashlib
 import pickle
@@ -28,10 +19,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from .__version__ import __version__
-from .exceptions import AnalysisError
-from .genetic_code import GeneticCode
-from .metrics import (
+from codonlens.__version__ import __version__
+from codonlens.exceptions import AnalysisError
+from codonlens.genetic_code import GeneticCode
+from codonlens.metrics import (
     AdaptationMetrics,
     CodonUsageMetrics,
     CompositionMetrics,
@@ -39,15 +30,24 @@ from .metrics import (
     HostComparator,
     PairMetrics,
 )
-from .models import AnalysisResult, SequenceRecord, ValidationConfig, ValidationIssue, ValidationReport
-from .parsers import SequenceParser
-from .references import ReferenceManager, ReferenceProfile
-from .validation import SequenceValidator
+from codonlens.models import (
+    AnalysisResult,
+    SequenceRecord,
+    ValidationConfig,
+    ValidationIssue,
+    ValidationReport,
+)
+from codonlens.parsers import SequenceParser
+from codonlens.references import ReferenceManager, ReferenceProfile
+from codonlens.validation import SequenceValidator
 
 
-@dataclass(slots=True)
+@dataclass
 class AnalysisConfig:
-    """Configure validation, windows, simulation, and reproducibility settings."""
+    """
+    Configuration for sequence validation, sliding-window scans, Monte Carlo simulations,
+    and worker parallelism.
+    """
 
     validation: ValidationConfig = field(default_factory=ValidationConfig)
     sliding_window: int = 30
@@ -58,33 +58,34 @@ class AnalysisConfig:
     threads: int = 1
 
 
-_WORKER_ANALYZER: CodonAnalyzer | None = None
+_WORKER_ANALYZER: "CodonAnalyzer | None" = None
+
+_CodeBundle = tuple[GeneticCode, CodonUsageMetrics, AdaptationMetrics, PairMetrics, HostComparator]
 
 
-def _init_analyzer_worker(
-    config: AnalysisConfig,
-    reference: ReferenceProfile | None,
-    hosts: dict[str, ReferenceProfile],
-) -> None:
-    """Initialize a reusable per-process CodonAnalyzer worker instance."""
+def _init_analyzer_worker(config, reference, hosts):
+    """
+    Initialize a process-local CodonAnalyzer worker for parallel batch analysis.
+    """
 
     global _WORKER_ANALYZER
     _WORKER_ANALYZER = CodonAnalyzer(config, reference=reference, hosts=hosts)
 
 
-def _analyze_record_worker(record: SequenceRecord) -> AnalysisResult:
-    """Analyze one sequence record inside an initialized worker process."""
+def _analyze_record_worker(record):
+    """
+    Analyze a single SequenceRecord inside an initialized worker process.
+    """
 
     if _WORKER_ANALYZER is None:
         raise RuntimeError("Worker analyzer was not initialized.")
     return _WORKER_ANALYZER.analyze(record)
 
 
-_CodeBundle = tuple[GeneticCode, CodonUsageMetrics, AdaptationMetrics, PairMetrics, HostComparator]
-
-
 class CodonAnalyzer:
-    """Coordinate codon-usage and adaptation analyses through one interface."""
+    """
+    Run single-sequence, multi-sequence, and boundary-safe pooled CDS analyses.
+    """
 
     def __init__(
         self,
@@ -92,8 +93,15 @@ class CodonAnalyzer:
         *,
         reference: ReferenceProfile | None = None,
         hosts: dict[str, ReferenceProfile] | None = None,
-    ) -> None:
-        """Initialize an analyzer with optional target and host references."""
+    ):
+        """
+        Initialize the analyzer with validation settings and optional reference/host profiles.
+
+        Args:
+            config (AnalysisConfig | None): Analysis settings (defaults to strict table 1).
+            reference (ReferenceProfile | None): Target profile for CAI, RCDI, FOP, and CBI.
+            hosts (dict[str, ReferenceProfile] | None): Host profiles for multi-host comparisons.
+        """
 
         self.config = config or AnalysisConfig()
         self.validator = SequenceValidator(self.config.validation)
@@ -104,11 +112,19 @@ class CodonAnalyzer:
         self.pairs = PairMetrics(self.code)
         self.evolutionary = EvolutionaryMetrics()
         self.host_comparator = HostComparator(self.code)
+
         self._code_bundles: dict[int, _CodeBundle] = {
-            self.code.table_id: (self.code, self.usage, self.adaptation, self.pairs, self.host_comparator)
+            self.code.table_id: (
+                self.code,
+                self.usage,
+                self.adaptation,
+                self.pairs,
+                self.host_comparator,
+            )
         }
         self.reference = reference
         self.hosts = hosts or {}
+
         for profile in [reference, *self.hosts.values()]:
             if profile and profile.genetic_code != self.code.table_id:
                 raise AnalysisError(
@@ -117,7 +133,9 @@ class CodonAnalyzer:
                 )
 
     def _bundle_for_code(self, table_id: int) -> _CodeBundle:
-        """Return cached metric calculators for the requested NCBI genetic code."""
+        """
+        Retrieve or instantiate cached metric calculators for the given NCBI genetic code.
+        """
 
         bundle = self._code_bundles.get(table_id)
         if bundle is None:
@@ -133,7 +151,9 @@ class CodonAnalyzer:
         return bundle
 
     def _check_reference_compatibility(self, identifier: str, table_id: int) -> None:
-        """Ensure any attached reference or host profiles match the sequence genetic code."""
+        """
+        Verify that attached reference and host profiles match the sequence's genetic code.
+        """
 
         for profile in [self.reference, *self.hosts.values()]:
             if profile and profile.genetic_code != table_id:
@@ -142,18 +162,16 @@ class CodonAnalyzer:
                     f"reference {profile.name!r} (genetic code {profile.genetic_code})."
                 )
 
-    def _extract_sense_segments(
-        self,
-        framed: str,
-        *,
-        code: GeneticCode | None = None,
-    ) -> list[list[str]]:
-        """Split framed sequence into contiguous unambiguous sense-codon segments."""
+    def _extract_sense_segments(self, framed: str, *, code: GeneticCode | None = None) -> list[list[str]]:
+        """
+        Partition a framed coding sequence into contiguous unambiguous sense-codon runs.
+        """
 
         active_code = code or self.code
-        all_codons = [framed[index : index + 3] for index in range(0, len(framed) - 2, 3)]
+        all_codons = [framed[idx : idx + 3] for idx in range(0, len(framed) - 2, 3)]
         segments: list[list[str]] = []
         current: list[str] = []
+
         for codon in all_codons:
             if active_code.translate(codon) in {None, "*"}:
                 if current:
@@ -161,6 +179,7 @@ class CodonAnalyzer:
                     current = []
             else:
                 current.append(codon)
+
         if current:
             segments.append(current)
         return segments
@@ -174,13 +193,18 @@ class CodonAnalyzer:
         metadata: dict[str, Any],
         table_id: int | None = None,
     ) -> AnalysisResult:
-        """Return a structured invalid result when lenient analysis has zero sense codons."""
+        """
+        Construct an empty invalid AnalysisResult when lenient mode encounters zero sense codons.
+        """
 
-        _, usage, _, _, _ = self._bundle_for_code(table_id if table_id is not None else self.code.table_id)
+        _, usage, _, _, _ = self._bundle_for_code(
+            table_id if table_id is not None else self.code.table_id
+        )
         if validation.is_valid:
             validation.issues.append(
                 ValidationIssue("no_sense_codons", "Sequence has no analyzable sense codons.", "error")
             )
+
         composition_keys = (
             "a",
             "t",
@@ -217,20 +241,15 @@ class CodonAnalyzer:
             "gc_bias": None,
         }
         if self.reference:
-            metrics.update(
-                {
-                    "cai": None,
-                    "rcdi": None,
-                    "fop": None,
-                    "cbi": None,
-                }
-            )
+            metrics.update({"cai": None, "rcdi": None, "fop": None, "cbi": None})
             if self.config.simulate_cai:
                 metrics["simulated_cai"] = None
+
         positional_odds = self.composition.positional_dinucleotide_odds([])
         dinucleotide_odds = positional_odds["overall"]
         metrics["cpg_representation"] = dinucleotide_odds["CG"]
         metrics["upa_representation"] = dinucleotide_odds["TA"]
+
         return AnalysisResult(
             identifier=identifier,
             validation=validation,
@@ -261,7 +280,9 @@ class CodonAnalyzer:
         error_label: str,
         table_id: int | None = None,
     ) -> AnalysisResult:
-        """Calculate intrinsic, compositional, pair, and reference metrics from sense segments."""
+        """
+        Compute codon-usage, compositional, codon-pair, adaptation, and host-similarity metrics.
+        """
 
         resolved_table = table_id if table_id is not None else validation.genetic_code
         self._check_reference_compatibility(identifier, resolved_table)
@@ -278,6 +299,9 @@ class CodonAnalyzer:
                 metadata=metadata,
                 table_id=resolved_table,
             )
+
+        # Compute intrinsic codon usage, base composition, and codon-pair bias
+
         segment_sequences = ["".join(segment) for segment in segments]
         coding_sequence = "".join(segment_sequences)
         composition = self.composition.gc_metrics(coding_sequence, genetic_code=code)
@@ -285,6 +309,7 @@ class CodonAnalyzer:
         rscu = usage.rscu(codons)
         pair_scores = pairs.scores_many(segments)
         enc_value = usage.enc(codons)
+
         metrics: dict[str, Any] = {
             "length_nt": length_nt,
             "sense_codons": len(codons),
@@ -299,9 +324,15 @@ class CodonAnalyzer:
             "coding_length_nt": len(coding_sequence),
             **composition,
             **self.evolutionary.parity_rule_2(
-                composition["a3"], composition["t3"], composition["g3"], composition["c3"]
+                composition["a3"],
+                composition["t3"],
+                composition["g3"],
+                composition["c3"],
             ),
         }
+
+        # Compute optional target-reference adaptation and sliding-window CAI profiles
+
         sliding_windows: dict[str, list[dict[str, float]]] = {}
         if self.reference:
             weights = adaptation.weights_from_counts(self.reference.counts)
@@ -321,19 +352,30 @@ class CodonAnalyzer:
             )
             if include_sliding_windows:
                 sliding_windows["cai"] = adaptation.sliding_cai(
-                    codons, weights, window=self.config.sliding_window, step=self.config.sliding_step
+                    codons,
+                    weights,
+                    window=self.config.sliding_window,
+                    step=self.config.sliding_step,
                 )
             if self.config.simulate_cai:
                 metrics["simulated_cai"] = adaptation.simulated_cai(
-                    codons, weights, simulations=self.config.simulate_cai, seed=self.config.random_seed
+                    codons,
+                    weights,
+                    simulations=self.config.simulate_cai,
+                    seed=self.config.random_seed,
                 )
+
+        # Compute multi-host comparison scores and positional dinucleotide O/E ratios
+
         host_results = host_comparator.compare_many(
-            codons, {name: profile.counts for name, profile in self.hosts.items()}
+            codons,
+            {name: profile.counts for name, profile in self.hosts.items()},
         )
         positional_odds = self.composition.positional_dinucleotide_odds(segment_sequences)
         dinucleotide_odds = positional_odds["overall"]
         metrics["cpg_representation"] = dinucleotide_odds["CG"]
         metrics["upa_representation"] = dinucleotide_odds["TA"]
+
         return AnalysisResult(
             identifier=identifier,
             validation=validation,
@@ -341,10 +383,14 @@ class CodonAnalyzer:
             codon_counts=codon_counts,
             rscu=rscu,
             amino_acid_composition=usage.amino_acid_composition(codons),
-            dinucleotide_frequencies=self.composition.oligonucleotide_frequencies_many(segment_sequences, 2),
+            dinucleotide_frequencies=self.composition.oligonucleotide_frequencies_many(
+                segment_sequences, 2
+            ),
             dinucleotide_odds=dinucleotide_odds,
             dinucleotide_bias=self.composition.classify_dinucleotide_odds(dinucleotide_odds),
-            trinucleotide_frequencies=self.composition.oligonucleotide_frequencies_many(segment_sequences, 3),
+            trinucleotide_frequencies=self.composition.oligonucleotide_frequencies_many(
+                segment_sequences, 3
+            ),
             codon_pair_scores=pair_scores,
             sliding_windows=sliding_windows,
             host_comparisons=host_results,
@@ -353,13 +399,22 @@ class CodonAnalyzer:
         )
 
     def analyze(self, record: SequenceRecord) -> AnalysisResult:
-        """Analyze one sequence and return a structured result."""
+        """
+        Validate and analyze a single coding-sequence record.
+
+        Args:
+            record (SequenceRecord): Input coding sequence and optional feature metadata.
+
+        Returns:
+            AnalysisResult: Complete codon-usage, compositional, and host-adaptation metrics.
+        """
 
         validation = self.validator.validate(record, raise_on_error=self.config.strict)
         active_code, _, _, _, _ = self._bundle_for_code(validation.genetic_code)
         sequence = validation.normalized_sequence
         framed = sequence[self.config.validation.reading_frame :]
         segments = self._extract_sense_segments(framed, code=active_code)
+
         return self._build_result(
             record.identifier,
             validation,
@@ -377,17 +432,29 @@ class CodonAnalyzer:
         *,
         threads: int | None = None,
     ) -> list[AnalysisResult]:
-        """Analyze records in deterministic input order with optional parallelism."""
+        """
+        Analyze a sequence batch in input order using optional multiprocessing workers.
+
+        Args:
+            records (list[SequenceRecord]): Non-empty batch of uniquely named sequence records.
+            threads (int | None): Worker count override (defaults to config.threads).
+
+        Returns:
+            list[AnalysisResult]: Per-record AnalysisResult objects in original order.
+        """
 
         if not records:
             raise AnalysisError("No sequence records were provided for analysis.")
-        identifiers = [record.identifier for record in records]
-        duplicates = sorted({identifier for identifier in identifiers if identifiers.count(identifier) > 1})
+
+        identifiers = [rec.identifier for rec in records]
+        duplicates = sorted({ident for ident in identifiers if identifiers.count(ident) > 1})
         if duplicates:
             raise AnalysisError(f"Duplicate identifiers: {', '.join(duplicates)}")
+
         effective_threads = threads if threads is not None else self.config.threads
         if effective_threads < 1:
             raise ValueError("threads must be a positive integer.")
+
         if effective_threads > 1 and len(records) >= 4:
             try:
                 with ProcessPoolExecutor(
@@ -396,10 +463,18 @@ class CodonAnalyzer:
                     initargs=(self.config, self.reference, self.hosts),
                 ) as executor:
                     return list(executor.map(_analyze_record_worker, records))
-            except (PermissionError, OSError, NotImplementedError, pickle.PickleError, EOFError, BrokenExecutor):
+            except (
+                PermissionError,
+                OSError,
+                NotImplementedError,
+                pickle.PickleError,
+                EOFError,
+                BrokenExecutor,
+            ):
                 with ThreadPoolExecutor(max_workers=effective_threads) as fallback_executor:
                     return list(fallback_executor.map(self.analyze, records))
-        return [self.analyze(record) for record in records]
+
+        return [self.analyze(rec) for rec in records]
 
     def analyze_cds_collection(
         self,
@@ -408,20 +483,31 @@ class CodonAnalyzer:
         *,
         metadata: dict[str, Any] | None = None,
     ) -> AnalysisResult:
-        """Analyze pooled coding regions while preserving every CDS boundary.
+        """
+        Pool multiple coding regions from one isolate while preserving every ORF boundary.
 
-        Each member is validated and framed independently. Terminal stops are
-        excluded from pooled codon and composition metrics, and sequence-word
-        plus codon-pair calculations never span adjacent CDSs or skipped gaps.
+        Each CDS is validated and framed independently; terminal stop codons are removed
+        per ORF, and dinucleotide plus codon-pair counts never cross inter-ORF junctions.
+
+        Args:
+            identifier (str): Isolate or genome identifier under which the pooled results are reported.
+            records (list[SequenceRecord]): Validated coding sequence records belonging to this isolate.
+            metadata (dict[str, Any] | None): Optional sample metadata attached to the resulting analysis
+                record.
+
+        Returns:
+            AnalysisResult: Pooled analysis result for the isolate, with per-ORF boundaries preserved.
         """
 
         if not records:
             raise AnalysisError("CDS aggregation requires at least one sequence record.")
+
         segments: list[list[str]] = []
         member_checksums: dict[str, str] = {}
         aggregate_issues: list[ValidationIssue] = []
         resolved_codes: set[int] = set()
         total_length_nt = 0
+
         for record in records:
             report = self.validator.validate(record, raise_on_error=self.config.strict)
             resolved_codes.add(report.genetic_code)
@@ -429,6 +515,7 @@ class CodonAnalyzer:
             total_length_nt += len(report.normalized_sequence)
             framed = report.normalized_sequence[self.config.validation.reading_frame :]
             member_segments = self._extract_sense_segments(framed, code=active_code)
+
             for issue in report.issues:
                 aggregate_issues.append(
                     ValidationIssue(
@@ -438,6 +525,7 @@ class CodonAnalyzer:
                         issue.position,
                     )
                 )
+
             if not member_segments:
                 if self.config.strict:
                     raise AnalysisError(f"CDS {record.identifier!r} has no analyzable sense codons.")
@@ -451,13 +539,17 @@ class CodonAnalyzer:
                     )
             else:
                 segments.extend(member_segments)
-            member_checksums[record.identifier] = hashlib.sha256(report.normalized_sequence.encode()).hexdigest()
+
+            member_checksums[record.identifier] = hashlib.sha256(
+                report.normalized_sequence.encode()
+            ).hexdigest()
 
         if len(resolved_codes) > 1:
             raise AnalysisError(
                 f"Cannot aggregate CDS records with conflicting genetic codes in {identifier!r}: "
                 f"{sorted(resolved_codes)}."
             )
+
         pooled_table_id = next(iter(resolved_codes)) if resolved_codes else self.code.table_id
         pooled_coding = "".join("".join(segment) for segment in segments)
         aggregate_record = SequenceRecord(
@@ -473,16 +565,21 @@ class CodonAnalyzer:
             genetic_code=pooled_table_id,
             reading_frame=self.config.validation.reading_frame,
         )
-        combined_metadata = self._metadata(aggregate_record, pooled_coding, genetic_code=pooled_table_id)
+        combined_metadata = self._metadata(
+            aggregate_record,
+            pooled_coding,
+            genetic_code=pooled_table_id,
+        )
         combined_metadata.update(
             {
                 "analysis_scope": "genome_wide_cds",
                 "cds_count": len(records),
-                "member_identifiers": [record.identifier for record in records],
+                "member_identifiers": [rec.identifier for rec in records],
                 "member_sha256": member_checksums,
                 "boundary_policy": "reading frames reset and terminal stops removed per CDS",
             }
         )
+
         return self._build_result(
             identifier,
             aggregate_validation,
@@ -495,7 +592,17 @@ class CodonAnalyzer:
         )
 
     def analyze_file(self, source: str | Path, *, fmt: str | None = None) -> list[AnalysisResult]:
-        """Parse and analyze every record in a supported input file."""
+        """
+        Parse and analyze all sequence records contained in an input file.
+
+        Args:
+            source (str | Path): Path to a FASTA, GenBank, CSV/TSV, or ZIP input file.
+            fmt (str | None): Explicit input format override. None infers the format from the file extension and
+                contents.
+
+        Returns:
+            list[AnalysisResult]: One analysis result per sequence record parsed from the input file.
+        """
 
         return self.analyze_many(SequenceParser().parse(source, fmt=fmt))
 
@@ -506,7 +613,9 @@ class CodonAnalyzer:
         *,
         genetic_code: int | None = None,
     ) -> dict[str, Any]:
-        """Record analysis provenance required for reproducible reporting."""
+        """
+        Assemble software, input SHA-256, translation-table, and reference provenance metadata.
+        """
 
         return {
             **record.metadata,
@@ -529,7 +638,20 @@ def analyzer_from_reference_files(
     *,
     config: AnalysisConfig | None = None,
 ) -> CodonAnalyzer:
-    """Build an analyzer by loading reference profiles from disk."""
+    """
+    Instantiate a CodonAnalyzer from target and host reference files on disk.
+
+    Args:
+        reference_path (str | Path | None): Path to the target organism reference codon usage table. None omits
+            reference-based indices.
+        host_paths (list[str | Path] | None): Paths to additional host reference profiles used for multi-host
+            adaptation scoring.
+        config (AnalysisConfig | None): Analysis configuration controlling validation, metrics, and genetic
+            code. None uses defaults.
+
+    Returns:
+        CodonAnalyzer: Analyzer preloaded with the supplied target and host reference profiles.
+    """
 
     manager = ReferenceManager()
     reference = manager.load(reference_path) if reference_path else None
@@ -537,10 +659,12 @@ def analyzer_from_reference_files(
     for path in host_paths or []:
         profile = manager.load(path)
         hosts[profile.name] = profile
+
     effective_config = config or AnalysisConfig()
     profile_codes = {
         profile.genetic_code for profile in [reference, *hosts.values()] if profile is not None
     }
     if len(profile_codes) == 1 and effective_config.validation.respect_record_genetic_code:
         effective_config.validation.genetic_code = next(iter(profile_codes))
+
     return CodonAnalyzer(effective_config, reference=reference, hosts=hosts)

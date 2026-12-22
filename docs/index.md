@@ -1,38 +1,38 @@
-# CodonKit
+# CodonLens
 
-CodonKit is a Python package for validated coding-sequence analysis, codon-usage and host-adaptation metrics, comparative statistics, evolutionary diagnostics, phylogenetic context, reproducible reporting, and constrained synonymous sequence design.
+CodonLens is a Python library and command-line package (`codonlens` / `CodonLens`) for coding-sequence validation, boundary-safe isolate CDS pooling, codon-usage and multi-host adaptation estimation, comparative statistics, phylogenetic clock diagnostics, and constrained synonymous sequence design.
 
-```{image} assets/codonkit_graphical_abstract.png
-:alt: CodonKit workflow from validated coding sequences through four analytical lenses to auditable molecular-evolution evidence
+```{image} assets/codonlens_graphical_abstract.png
+:alt: CodonLens workflow across sequence validation, codon-usage estimation, synonymous design, comparative statistics, and phylogenetics
 :align: center
 :width: 100%
 ```
 
-CodonKit treats codon-usage similarity as descriptive evidence rather than direct proof of expression, replication, virulence, host switching, transmission, or biological fitness. Analyses retain validation decisions, reference provenance, software versions, and deterministic seeds where applicable.
+Every output records validation diagnostics, translation-table resolution, reference provenance, software versions, input SHA-256 checksums, and random seeds.
 
 ## Installation
 
-Install the dependency-free analysis core and command-line interface from PyPI:
+Install the zero-dependency core analysis library and CLI from PyPI:
 
 ```bash
-python -m pip install CodonKit
+python -m pip install CodonLens
 ```
 
-Install all optional Python dependencies with:
+Install all optional scientific, plotting, and phylogenetic Python dependencies:
 
 ```bash
-python -m pip install "CodonKit[all]"
+python -m pip install "CodonLens[all]"
 ```
 
-For development, clone the repository and use an editable installation:
+For local development:
 
 ```bash
-git clone https://github.com/navduhan/CodonKit.git
-cd CodonKit
+git clone https://github.com/navduhan/CodonLens.git
+cd CodonLens
 python -m pip install --editable ".[dev,all]"
 ```
 
-Phylogenetic workflows also require MAFFT, trimAL, IQ-TREE or FastTree. The supplied `environment.yml` installs these external programs together with CodonKit.
+Phylogenetic workflows invoke `mafft`, `trimal`, `iqtree`, or `fasttree` on `PATH`; `environment.yml` installs those external binaries together with `CodonLens`.
 
 ```{toctree}
 :maxdepth: 2
@@ -57,6 +57,6 @@ api
 - **Author:** Naveen Duhan
 - **Version:** 1.0.0
 - **License:** MIT
-- **PyPI:** [pypi.org/project/CodonKit](https://pypi.org/project/CodonKit/)
-- **Source code:** [github.com/navduhan/CodonKit](https://github.com/navduhan/CodonKit)
-- **Issue tracker:** [GitHub Issues](https://github.com/navduhan/CodonKit/issues)
+- **PyPI:** [pypi.org/project/CodonLens](https://pypi.org/project/CodonLens/)
+- **Source code:** [github.com/navduhan/CodonLens](https://github.com/navduhan/CodonLens)
+- **Issue tracker:** [GitHub Issues](https://github.com/navduhan/CodonLens/issues)

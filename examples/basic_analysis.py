@@ -1,8 +1,11 @@
-"""Run a dependency-free CodonKit analysis example."""
+# Author: Naveen Duhan
+# Created: 2025-07-20
 
-from codonkit import CodonAnalyzer, SequenceRecord, ValidationConfig
-from codonkit.analyzer import AnalysisConfig
-from codonkit.references import ReferenceManager
+"""
+Minimal zero-dependency CodonLens analysis example.
+"""
+
+from codonlens import AnalysisConfig, CodonAnalyzer, ReferenceManager, SequenceRecord, ValidationConfig
 
 reference = ReferenceManager().get("uniform_standard")
 analyzer = CodonAnalyzer(

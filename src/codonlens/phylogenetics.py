@@ -1,32 +1,14 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Phylogenetic and Temporal Analysis
+Multiple-sequence alignment, maximum-likelihood phylogenetic inference, root-to-tip
+temporal clock diagnostics, and Robinson-Foulds topology comparisons.
 
-This module provides reusable interfaces for reproducible nucleotide or
-protein phylogenetics and lightweight temporal exploration. External programs
-are invoked with argument lists rather than shell strings, their commands and
-outputs are retained, and failures include captured diagnostic text.
-
-The temporal methods intentionally do not claim to perform Bayesian dating. A
-root-to-tip regression estimates an exploratory strict-clock rate and root
-date, while lineage-through-time summaries describe the dated tree topology.
-They provide fast, deterministic tools for quality control and figure
-generation, not Bayesian posterior estimates, relaxed-clock inference, or
-effective-population-size highest-posterior-density intervals.
-
-Classes:
-    - PhylogeneticAnalyzer: FASTA writing, MAFFT alignment, optional trimAL,
-      and IQ-TREE or FastTree inference.
-    - TemporalAnalyzer: Root-to-tip temporal signal, deterministic time
-      scaling, and lineage-through-time summaries using ETE3 trees.
-    - PhylogeneticComparator: Shared-tip Robinson-Foulds topology comparison.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Wraps MAFFT (nucleotide, codon-threaded, or protein space), trimAL filtering, and
+IQ-TREE 2 / FastTree tree reconstruction, alongside O(N^2) tree-traversal root-to-tip
+regression with clade-stratified date-randomization permutations via ETE3.
 """
-
-from __future__ import annotations
 
 import math
 import random
@@ -39,14 +21,16 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from .exceptions import OptionalDependencyError
-from .genetic_code import GeneticCode
-from .models import SequenceRecord
+from codonlens.exceptions import OptionalDependencyError
+from codonlens.genetic_code import GeneticCode
+from codonlens.models import SequenceRecord
 
 
-@dataclass(slots=True)
+@dataclass
 class PhylogenyResult:
-    """Record the files, method, and commands produced by one tree run."""
+    """
+    File paths, substitution model, and executed command history from a tree-inference run.
+    """
 
     input_fasta: str
     alignment: str
@@ -58,14 +42,22 @@ class PhylogenyResult:
     report: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-compatible representation of the run."""
+        """
+        Convert run metadata to a JSON-serializable dictionary.
+
+        Returns:
+            dict[str, Any]: Alignment paths, tree path, inferred model, and command vectors in a JSON-
+                serializable mapping.
+        """
 
         return asdict(self)
 
 
-@dataclass(slots=True)
+@dataclass
 class TemporalSignalResult:
-    """Store root-to-tip regression statistics and sample-level diagnostics."""
+    """
+    Root-to-tip strict-clock regression parameters, permutation p-values, and tip residuals.
+    """
 
     rate: float
     intercept: float
@@ -87,26 +79,20 @@ class TemporalSignalResult:
     outgroup_leaves: list[str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        """Return a JSON-compatible representation of the regression."""
+        """
+        Convert regression diagnostics to a JSON-serializable dictionary.
+
+        Returns:
+            dict[str, Any]: Slope, intercept, R-squared, root date, and permutation diagnostics in a JSON-
+                serializable mapping.
+        """
 
         return asdict(self)
 
 
 class PhylogeneticAnalyzer:
-    """Run alignment and maximum-likelihood phylogenetic inference.
-
-    Parameters:
-        mafft: MAFFT executable name or path.
-        iqtree: IQ-TREE 2 executable name or path. Both ``iqtree2`` and the
-            frequently packaged ``iqtree`` name are discovered automatically.
-        fasttree: FastTree executable name or path.
-        trimal: Optional trimAL executable name or path.
-
-    Notes:
-        External tools remain optional package dependencies. Methods raise an
-        informative :class:`RuntimeError` when the selected executable is not
-        available. IQ-TREE ultrafast bootstrap values should generally use at
-        least 1,000 replicates for a publication analysis.
+    """
+    Coordinate MAFFT alignment, codon back-threading, trimAL filtering, and IQ-TREE / FastTree runs.
     """
 
     def __init__(
@@ -116,37 +102,55 @@ class PhylogeneticAnalyzer:
         iqtree: str | None = None,
         fasttree: str | None = None,
         trimal: str = "trimal",
-    ) -> None:
+    ):
         self.mafft = mafft
         self.iqtree = iqtree or shutil.which("iqtree2") or shutil.which("iqtree") or "iqtree2"
-        self.fasttree = fasttree or shutil.which("FastTree") or shutil.which("fasttree") or "FastTree"
+        self.fasttree = (
+            fasttree or shutil.which("FastTree") or shutil.which("fasttree") or "FastTree"
+        )
         self.trimal = trimal
 
     @staticmethod
     def write_fasta(records: Iterable[SequenceRecord], destination: str | Path) -> Path:
-        """Write unique, non-empty sequence records as wrapped FASTA."""
+        """
+        Write three or more uniquely identified non-empty sequence records to wrapped FASTA.
+
+        Args:
+            records (Iterable[SequenceRecord]): Sequence records to stage; at least three unique non-empty
+                records are required.
+            destination (str | Path): Destination FASTA file path.
+
+        Returns:
+            Path: Path to the staged FASTA file.
+
+        Raises:
+            AnalysisError: If fewer than three usable records are supplied or identifiers are not unique.
+        """
 
         output = Path(destination)
         materialized = list(records)
         if len(materialized) < 3:
             raise ValueError("At least three sequences are required for phylogenetic inference.")
-        identifiers = [record.identifier for record in materialized]
+        identifiers = [rec.identifier for rec in materialized]
         if len(set(identifiers)) != len(identifiers):
             raise ValueError("Sequence identifiers must be unique for phylogenetic inference.")
+
         output.parent.mkdir(parents=True, exist_ok=True)
         with output.open("w", encoding="utf-8") as handle:
-            for record in materialized:
-                sequence = "".join(record.sequence.split()).upper()
+            for rec in materialized:
+                sequence = "".join(rec.sequence.split()).upper()
                 if not sequence:
-                    raise ValueError(f"Sequence {record.identifier!r} is empty.")
-                handle.write(f">{record.identifier}\n")
-                for index in range(0, len(sequence), 80):
-                    handle.write(sequence[index : index + 80] + "\n")
+                    raise ValueError(f"Sequence {rec.identifier!r} is empty.")
+                handle.write(f">{rec.identifier}\n")
+                for idx in range(0, len(sequence), 80):
+                    handle.write(sequence[idx : idx + 80] + "\n")
         return output
 
     @staticmethod
     def _execute(command: list[str], *, stdout: Path | None = None) -> None:
-        """Execute one external program and raise a diagnostic-rich error."""
+        """
+        Invoke an external executable without a shell and surface stderr diagnostics on failure.
+        """
 
         try:
             if stdout is None:
@@ -154,12 +158,21 @@ class PhylogeneticAnalyzer:
             else:
                 stdout.parent.mkdir(parents=True, exist_ok=True)
                 with stdout.open("w", encoding="utf-8") as handle:
-                    completed = subprocess.run(command, check=False, stdout=handle, stderr=subprocess.PIPE, text=True)
+                    completed = subprocess.run(
+                        command,
+                        check=False,
+                        stdout=handle,
+                        stderr=subprocess.PIPE,
+                        text=True,
+                    )
         except FileNotFoundError as exc:
             raise RuntimeError(f"Required executable was not found: {command[0]}") from exc
+
         if completed.returncode != 0:
             diagnostic = (completed.stderr or completed.stdout or "No diagnostic output.").strip()
-            raise RuntimeError(f"Command failed ({completed.returncode}): {' '.join(command)}\n{diagnostic}")
+            raise RuntimeError(
+                f"Command failed ({completed.returncode}): {' '.join(command)}\n{diagnostic}"
+            )
 
     def align(
         self,
@@ -169,7 +182,19 @@ class PhylogeneticAnalyzer:
         method: Literal["auto", "linsi", "einsi", "fftnsi", "fftns"] = "auto",
         threads: int = 1,
     ) -> tuple[Path, list[str]]:
-        """Align sequences with MAFFT and return the output path and command."""
+        """
+        Align sequences using MAFFT and return the aligned FASTA path and argument vector.
+
+        Args:
+            input_fasta (str | Path): Path to the unaligned input FASTA.
+            output_fasta (str | Path): Destination path for the aligned FASTA.
+            method (Literal['auto', 'linsi', 'einsi', 'fftnsi', 'fftns']): MAFFT strategy. 'auto' lets MAFFT
+                choose. Defaults to 'auto'.
+            threads (int): Worker threads passed to MAFFT. Defaults to 1.
+
+        Returns:
+            tuple[Path, list[str]]: Path to the aligned FASTA and the MAFFT argument vector that produced it.
+        """
 
         methods = {
             "auto": ["--auto"],
@@ -182,7 +207,15 @@ class PhylogeneticAnalyzer:
             raise ValueError(f"Unsupported MAFFT method: {method}")
         if threads < 1:
             raise ValueError("threads must be at least one.")
-        command = [self.mafft, *methods[method], "--thread", str(threads), "--inputorder", str(input_fasta)]
+
+        command = [
+            self.mafft,
+            *methods[method],
+            "--thread",
+            str(threads),
+            "--inputorder",
+            str(input_fasta),
+        ]
         output = Path(output_fasta)
         self._execute(command, stdout=output)
         return output, command
@@ -195,7 +228,21 @@ class PhylogeneticAnalyzer:
         mode: Literal["automated1", "gappyout", "strict"] = "automated1",
         required: bool = False,
     ) -> tuple[Path, list[str] | None]:
-        """Trim an alignment with trimAL, or retain it when trimming is optional."""
+        """
+        Filter alignment columns with trimAL, or copy unchanged if optional and trimAL is absent.
+
+        Args:
+            alignment (str | Path): Path to the input alignment.
+            destination (str | Path): Destination path for the trimmed alignment.
+            mode (Literal['automated1', 'gappyout', 'strict']): trimAl column filtering mode. Defaults to
+                'automated1'.
+            required (bool): Whether a missing trimAl executable is an error. False copies the alignment
+                unchanged. Defaults to False.
+
+        Returns:
+            tuple[Path, list[str] | None]: Path to the resulting alignment and the trimAl argument vector, or
+                None when trimAl was skipped.
+        """
 
         source = Path(alignment)
         output = Path(destination)
@@ -206,6 +253,7 @@ class PhylogeneticAnalyzer:
             output.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, output)
             return output, None
+
         command = [executable, f"-{mode}", "-in", str(source), "-out", str(output), "-fasta"]
         self._execute(command)
         return output, command
@@ -221,11 +269,29 @@ class PhylogeneticAnalyzer:
         bootstrap: int = 1000,
         threads: int = 1,
     ) -> tuple[Path, str | None, list[str]]:
-        """Infer an ML tree with IQ-TREE ModelFinder or approximate FastTree."""
+        """
+        Reconstruct a maximum-likelihood phylogeny via IQ-TREE 2 or FastTree.
+
+        Args:
+            alignment (str | Path): Path to the aligned input FASTA.
+            output_prefix (str | Path): Prefix for the tree and log files written by the inference program.
+            method (Literal['iqtree', 'fasttree']): Inference program, 'iqtree' or 'fasttree'. Defaults to
+                'iqtree'.
+            sequence_type (Literal['nt', 'aa']): Whether the alignment is nucleotide ('nt') or amino acid
+                ('aa'). Defaults to 'nt'.
+            model (str): Substitution model, or 'MFP' to let ModelFinder select one. Defaults to 'MFP'.
+            bootstrap (int): Ultrafast bootstrap replicates. Defaults to 1000.
+            threads (int): Worker threads passed to the inference program. Defaults to 1.
+
+        Returns:
+            tuple[Path, str | None, list[str]]: Path to the Newick tree, the selected substitution model where
+                reported, and the argument vector used.
+        """
 
         source = Path(alignment)
         prefix = Path(output_prefix)
         prefix.parent.mkdir(parents=True, exist_ok=True)
+
         if method == "iqtree":
             if bootstrap < 1000:
                 raise ValueError("IQ-TREE ultrafast bootstrap must be at least 1,000.")
@@ -246,8 +312,10 @@ class PhylogeneticAnalyzer:
             self._execute(command)
             tree = Path(f"{prefix}.treefile")
             return tree, str(Path(f"{prefix}.iqtree")), command
+
         if method != "fasttree":
             raise ValueError(f"Unsupported tree method: {method}")
+
         tree = Path(f"{prefix}.tree")
         command = (
             [self.fasttree, "-nt", "-gtr", str(source)]
@@ -259,10 +327,12 @@ class PhylogeneticAnalyzer:
 
     @staticmethod
     def _read_fasta_sequences(fasta_path: Path) -> dict[str, str]:
-        """Parse aligned or unaligned FASTA records preserving gap symbols."""
+        """
+        Read aligned FASTA entries while preserving '-' gap characters.
+        """
 
         sequences: dict[str, list[str]] = {}
-        current_id: str | None = None
+        current_id = None
         with fasta_path.open(encoding="utf-8") as handle:
             for raw_line in handle:
                 line = raw_line.strip()
@@ -280,7 +350,7 @@ class PhylogeneticAnalyzer:
                     raise ValueError("Aligned FASTA contains sequence data before the first header.")
                 else:
                     sequences[current_id].append("".join(line.split()))
-        return {identifier: "".join(parts) for identifier, parts in sequences.items()}
+        return {ident: "".join(parts) for ident, parts in sequences.items()}
 
     def codon_align(
         self,
@@ -291,50 +361,69 @@ class PhylogeneticAnalyzer:
         method: Literal["auto", "linsi", "einsi", "fftnsi", "fftns"] = "auto",
         threads: int = 1,
     ) -> tuple[Path, list[str]]:
-        """Align coding sequences in amino-acid space and thread sense codons back onto gaps."""
+        """
+        Translate CDSs to protein, align with MAFFT, and back-thread triplets onto amino-acid columns.
+
+        Args:
+            records (Iterable[SequenceRecord]): Coding sequence records to align in codon space.
+            output_fasta (str | Path): Destination path for the codon-aligned FASTA.
+            genetic_code (int): NCBI translation table used for the protein translation step. Defaults to 1.
+            method (Literal['auto', 'linsi', 'einsi', 'fftnsi', 'fftns']): MAFFT strategy applied to the
+                translated sequences. Defaults to 'auto'.
+            threads (int): Worker threads passed to MAFFT. Defaults to 1.
+
+        Returns:
+            tuple[Path, list[str]]: Path to the codon-aligned FASTA and the MAFFT argument vector that produced
+                it.
+        """
 
         materialized = list(records)
         if len(materialized) < 3:
             raise ValueError("At least three sequences are required for phylogenetic inference.")
-        identifiers = [record.identifier for record in materialized]
+        identifiers = [rec.identifier for rec in materialized]
         if len(set(identifiers)) != len(identifiers):
             raise ValueError("Sequence identifiers must be unique for phylogenetic inference.")
+
         code = GeneticCode.from_ncbi(genetic_code)
         sense_codons_by_id: dict[str, list[str]] = {}
         protein_records: list[SequenceRecord] = []
-        for record in materialized:
-            normalized = "".join(record.sequence.split()).upper().replace("U", "T")
+
+        for rec in materialized:
+            normalized = "".join(rec.sequence.split()).upper().replace("U", "T")
             if not normalized:
-                raise ValueError(f"Sequence {record.identifier!r} is empty.")
+                raise ValueError(f"Sequence {rec.identifier!r} is empty.")
             if len(normalized) % 3 != 0:
                 raise ValueError(
-                    f"Sequence {record.identifier!r} length ({len(normalized)}) is not divisible by 3."
+                    f"Sequence {rec.identifier!r} length ({len(normalized)}) is not divisible by 3."
                 )
-            codons = [normalized[index : index + 3] for index in range(0, len(normalized), 3)]
+            codons = [normalized[idx : idx + 3] for idx in range(0, len(normalized), 3)]
             sense_codons: list[str] = []
             amino_acids: list[str] = []
-            for codon_index, codon in enumerate(codons):
+            for codon_idx, codon in enumerate(codons):
                 aa = code.translate(codon)
                 if aa is None:
                     raise ValueError(
-                        f"Sequence {record.identifier!r} contains ambiguous or invalid codon {codon!r}."
+                        f"Sequence {rec.identifier!r} contains ambiguous or invalid codon {codon!r}."
                     )
                 if aa == "*":
-                    if codon_index < len(codons) - 1:
+                    if codon_idx < len(codons) - 1:
                         raise ValueError(
-                            f"Sequence {record.identifier!r} contains internal stop codon {codon!r} "
-                            f"at codon {codon_index + 1}."
+                            f"Sequence {rec.identifier!r} contains internal stop codon {codon!r} "
+                            f"at codon {codon_idx + 1}."
                         )
                     continue
                 sense_codons.append(codon)
                 amino_acids.append(aa)
             if not sense_codons:
-                raise ValueError(f"Sequence {record.identifier!r} contains no sense codons.")
-            sense_codons_by_id[record.identifier] = sense_codons
-            protein_records.append(SequenceRecord(identifier=record.identifier, sequence="".join(amino_acids)))
+                raise ValueError(f"Sequence {rec.identifier!r} contains no sense codons.")
+            sense_codons_by_id[rec.identifier] = sense_codons
+            protein_records.append(
+                SequenceRecord(identifier=rec.identifier, sequence="".join(amino_acids))
+            )
 
         output = Path(output_fasta)
         output.parent.mkdir(parents=True, exist_ok=True)
+
         with tempfile.TemporaryDirectory() as tmp_dir:
             temp_root = Path(tmp_dir)
             protein_fasta = self.write_fasta(protein_records, temp_root / "proteins.fasta")
@@ -347,11 +436,14 @@ class PhylogeneticAnalyzer:
             aligned_proteins = self._read_fasta_sequences(aligned_proteins_path)
 
         if set(aligned_proteins) != set(identifiers):
-            raise ValueError("Aligned protein FASTA identifiers do not match input coding sequences.")
+            raise ValueError(
+                "Aligned protein FASTA identifiers do not match input coding sequences."
+            )
+
         with output.open("w", encoding="utf-8") as handle:
-            for identifier in identifiers:
-                aligned_aa = aligned_proteins[identifier].upper()
-                codons = sense_codons_by_id[identifier]
+            for ident in identifiers:
+                aligned_aa = aligned_proteins[ident].upper()
+                codons = sense_codons_by_id[ident]
                 codon_cursor = 0
                 threaded: list[str] = []
                 for symbol in aligned_aa:
@@ -360,23 +452,26 @@ class PhylogeneticAnalyzer:
                     else:
                         if codon_cursor >= len(codons):
                             raise ValueError(
-                                f"Aligned protein sequence for {identifier!r} has more residues than sense codons."
+                                f"Aligned protein sequence for {ident!r} has more residues "
+                                "than sense codons."
                             )
                         codon = codons[codon_cursor]
                         if code.translate(codon) != symbol:
                             raise ValueError(
-                                f"Aligned residue {symbol!r} does not match codon {codon!r} in {identifier!r}."
+                                f"Aligned residue {symbol!r} does not match codon {codon!r} "
+                                f"in {ident!r}."
                             )
                         threaded.append(codon)
                         codon_cursor += 1
                 if codon_cursor != len(codons):
                     raise ValueError(
-                        f"Aligned protein sequence for {identifier!r} consumed {codon_cursor} of {len(codons)} codons."
+                        f"Aligned protein sequence for {ident!r} consumed {codon_cursor} "
+                        f"of {len(codons)} codons."
                     )
                 codon_alignment = "".join(threaded)
-                handle.write(f">{identifier}\n")
-                for index in range(0, len(codon_alignment), 80):
-                    handle.write(codon_alignment[index : index + 80] + "\n")
+                handle.write(f">{ident}\n")
+                for idx in range(0, len(codon_alignment), 80):
+                    handle.write(codon_alignment[idx : idx + 80] + "\n")
         return output, command
 
     def run(
@@ -396,16 +491,41 @@ class PhylogeneticAnalyzer:
         bootstrap: int = 1000,
         threads: int = 1,
     ) -> PhylogenyResult:
-        """Run FASTA export, alignment, optional trimming, and tree inference."""
+        """
+        Execute FASTA staging, alignment, optional trimAL filtering, and ML tree inference.
+
+        Args:
+            records (Iterable[SequenceRecord]): Sequence records forming the input dataset.
+            output_directory (str | Path): Directory receiving all alignment, tree, and log files.
+            name (str): Base name applied to the generated files. Defaults to 'phylogeny'.
+            align_method (Literal['auto', 'linsi', 'einsi', 'fftnsi', 'fftns']): MAFFT strategy. Defaults to
+                'auto'.
+            align_mode (Literal['nucleotide', 'codon', 'protein']): Whether to align in nucleotide, codon, or
+                protein space. Defaults to 'nucleotide'.
+            sequence_type (Literal['nt', 'aa']): Alignment alphabet passed to tree inference. Defaults to 'nt'.
+            genetic_code (int): NCBI translation table used when align_mode requires translation. Defaults to 1.
+            tree_method (Literal['iqtree', 'fasttree']): Inference program, 'iqtree' or 'fasttree'. Defaults to
+                'iqtree'.
+            trim (bool): Whether to run trimAl column filtering. Defaults to True.
+            trim_required (bool): Whether a missing trimAl executable is an error. Defaults to False.
+            model (str): Substitution model, or 'MFP' for ModelFinder. Defaults to 'MFP'.
+            bootstrap (int): Ultrafast bootstrap replicates. Defaults to 1000.
+            threads (int): Worker threads passed to each external program. Defaults to 1.
+
+        Returns:
+            PhylogenyResult: Paths, model selection, and command vectors for every stage of the completed run.
+        """
 
         if align_mode not in {"nucleotide", "codon", "protein"}:
             raise ValueError(f"Unsupported alignment mode: {align_mode}")
         if sequence_type not in {"nt", "aa"}:
             raise ValueError(f"Unsupported sequence_type: {sequence_type}")
+
         materialized = list(records)
         directory = Path(output_directory)
         fasta = self.write_fasta(materialized, directory / f"{name}.fasta")
         effective_sequence_type: Literal["nt", "aa"] = sequence_type
+
         if align_mode == "codon":
             alignment, align_command = self.codon_align(
                 materialized,
@@ -430,9 +550,10 @@ class PhylogeneticAnalyzer:
                 method=align_method,
                 threads=threads,
             )
+
         commands = [align_command]
         analysis_alignment = alignment
-        trimmed: Path | None = None
+        trimmed = None
         if trim:
             trimmed, trim_command = self.trim(
                 alignment,
@@ -442,6 +563,7 @@ class PhylogeneticAnalyzer:
             analysis_alignment = trimmed
             if trim_command:
                 commands.append(trim_command)
+
         tree, report, tree_command = self.infer_tree(
             analysis_alignment,
             directory / name,
@@ -452,7 +574,9 @@ class PhylogeneticAnalyzer:
             threads=threads,
         )
         commands.append(tree_command)
-        fasttree_model = "GTR/CAT approximation" if effective_sequence_type == "nt" else "LG/CAT approximation"
+        fasttree_model = (
+            "GTR/CAT approximation" if effective_sequence_type == "nt" else "LG/CAT approximation"
+        )
         return PhylogenyResult(
             input_fasta=str(fasta),
             alignment=str(alignment),
@@ -466,16 +590,16 @@ class PhylogeneticAnalyzer:
 
 
 class TemporalAnalyzer:
-    """Estimate temporal signal and deterministic dated-tree summaries.
-
-    ETE3 is imported lazily so codon-only workflows remain dependency free.
-    The input tree should contain branch lengths in substitutions per site.
-    Sampling dates are decimal calendar years keyed by exact leaf names.
+    """
+    Root-to-tip strict-clock regression, stratified date randomization, and time-tree scaling.
     """
 
     @staticmethod
     def _import_ete3() -> Any:
-        """Import ETE3 Tree with Python >= 3.13 cgi compatibility."""
+        """
+        Import ETE3 Tree with Python >= 3.13 cgi compatibility shim.
+        """
+
         import sys
         import types
 
@@ -485,20 +609,33 @@ class TemporalAnalyzer:
             def _escape(text: str, quote: bool = True) -> str:
                 return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-            setattr(dummy_cgi, "escape", _escape)  # noqa: B010
+            dummy_cgi.escape = _escape  # type: ignore[attr-defined]
             sys.modules["cgi"] = dummy_cgi
+
         from ete3 import Tree
 
         return Tree
 
     @classmethod
     def load_tree(cls, tree: str | Path | Any, *, midpoint_root: bool = True) -> Any:
-        """Load or copy an ETE3 tree and optionally apply midpoint rooting."""
+        """
+        Load or deep-copy an ETE3 tree and optionally root at the midpoint outgroup.
+
+        Args:
+            tree (str | Path | Any): Newick file path, Newick string, or an existing ETE3 tree object.
+            midpoint_root (bool): Whether to re-root the tree at its midpoint. Defaults to True.
+
+        Returns:
+            Any: Loaded ETE3 tree, deep-copied when an existing tree object was supplied.
+        """
 
         try:
             Tree = cls._import_ete3()
         except (ImportError, ModuleNotFoundError) as exc:
-            raise OptionalDependencyError("Temporal phylogenetics requires ete3; install the 'phylo' extra.") from exc
+            raise OptionalDependencyError(
+                "Temporal phylogenetics requires ete3; install the 'phylo' extra."
+            ) from exc
+
         tree_object: Any = tree
         if hasattr(tree_object, "traverse"):
             loaded = tree_object.copy(method="deepcopy")
@@ -507,6 +644,7 @@ class TemporalAnalyzer:
                 loaded = Tree(str(tree), format=0)
             except Exception:
                 loaded = Tree(str(tree), format=1)
+
         if midpoint_root and len(loaded) > 2:
             outgroup = loaded.get_midpoint_outgroup()
             if outgroup is not None:
@@ -524,16 +662,25 @@ class TemporalAnalyzer:
         permutations: int = 0,
         random_seed: int = 1,
     ) -> TemporalSignalResult:
-        """Regress root-to-tip divergence on sampling date.
+        """
+        Regress root-to-tip genetic divergence against decimal sampling year with O(N^2)
+        branch-root optimization and optional clade-stratified date permutations.
 
-        A positive slope is interpreted as an exploratory strict-clock rate.
-        When ``permutations`` is positive, sampling dates are randomized and
-        the complete root-selection procedure is repeated for every replicate.
-        When ``strata`` is provided, dates are permuted strictly within each
-        stratum (e.g. genotype or lineage) to avoid confounding between group
-        membership and sampling date. The resulting empirical p value therefore
-        accounts for optimization over candidate roots. At least three dated tips
-        and two distinct sampling years are required.
+        Args:
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            sample_dates (Mapping[str, float | int]): Decimal sampling year keyed by tip name.
+            strata (Mapping[str, Any] | None): Clade or genotype label per tip, constraining permutations to
+                within-stratum date shuffles. None permutes globally.
+            midpoint_root (bool): Whether to midpoint-root before regression. Defaults to True.
+            optimize_root (bool): Whether to search all branches for the root maximizing R-squared. Defaults to
+                False.
+            permutations (int): Date randomizations used for the empirical P value. 0 skips the permutation
+                test.
+            random_seed (int): Random seed controlling the permutations. Defaults to 1.
+
+        Returns:
+            TemporalSignalResult: Regression slope, intercept, R-squared, inferred root date, and permutation
+                diagnostics.
         """
 
         loaded = self.load_tree(tree, midpoint_root=False)
@@ -543,35 +690,49 @@ class TemporalAnalyzer:
             if leaf.name in sample_dates and math.isfinite(float(sample_dates[leaf.name]))
         }
         if len(usable) < 3 or len(set(usable.values())) < 2:
-            raise ValueError("Temporal analysis requires at least three tips across two sampling dates.")
+            raise ValueError(
+                "Temporal analysis requires at least three tips across two sampling dates."
+            )
         if permutations < 0:
             raise ValueError("permutations cannot be negative.")
+
         try:
             from scipy.stats import linregress
         except ImportError as exc:
             raise OptionalDependencyError(
                 "Temporal regression requires scipy; install the 'analysis' extra."
             ) from exc
+
+        # Precompute candidate root-to-tip distance vectors in two tree traversals
+
         ordered_usable = list(usable)
         depth: dict[Any, float] = {loaded: 0.0}
         for node in loaded.traverse("preorder"):
             if not node.is_root():
                 depth[node] = depth[node.up] + float(node.dist)
+
         leaf_nodes = {leaf.name: leaf for leaf in loaded.iter_leaves() if leaf.name in usable}
         root_distances = {name: depth[leaf_nodes[name]] for name in ordered_usable}
-        candidates: list[tuple[str, list[str] | None, dict[str, float]]] = [("current", None, root_distances)]
+        candidates: list[tuple[str, list[str] | None, dict[str, float]]] = [
+            ("current", None, root_distances)
+        ]
+
         if midpoint_root and len(loaded) > 2:
             midpoint_tree = loaded.copy(method="deepcopy")
             outgroup = midpoint_tree.get_midpoint_outgroup()
             if outgroup is not None:
                 leaves = [leaf.name for leaf in outgroup.iter_leaves()]
                 midpoint_tree.set_outgroup(outgroup)
-                midpoint_distances = {name: float(midpoint_tree.get_distance(name)) for name in ordered_usable}
+                midpoint_distances = {
+                    name: float(midpoint_tree.get_distance(name)) for name in ordered_usable
+                }
                 candidates.append(("midpoint", leaves, midpoint_distances))
+
         if optimize_root:
             name_to_idx = {name: idx for idx, name in enumerate(ordered_usable)}
             all_leaf_names: dict[Any, list[str]] = {}
             subtree_usable_indices: dict[Any, list[int]] = {}
+
             for node in loaded.traverse("postorder"):
                 if node.is_leaf():
                     all_leaf_names[node] = [node.name]
@@ -614,12 +775,19 @@ class TemporalAnalyzer:
                     name: 0.5 * (d_node[i] + d_partner[i])
                     for i, name in enumerate(ordered_usable)
                 }
-                candidates.append((f"optimized_branch_{index}", all_leaf_names[node], branch_distances))
+                candidates.append(
+                    (f"optimized_branch_{index}", all_leaf_names[node], branch_distances)
+                )
+
+        # Select candidate root maximizing R^2 subject to positive slope and valid root age
 
         usable_dates = [usable[name] for name in ordered_usable]
         evaluated: list[tuple[float, str, list[str] | None, Any, dict[str, float]]] = []
         for rooting, outgroup_leaves, candidate_dists in candidates:
-            regression = linregress(usable_dates, [candidate_dists[name] for name in ordered_usable])
+            regression = linregress(
+                usable_dates,
+                [candidate_dists[name] for name in ordered_usable],
+            )
             if not math.isfinite(regression.slope) or regression.slope <= 0:
                 continue
             root_date = -float(regression.intercept) / float(regression.slope)
@@ -628,8 +796,12 @@ class TemporalAnalyzer:
             evaluated.append(
                 (float(regression.rvalue**2), rooting, outgroup_leaves, regression, candidate_dists)
             )
+
         if not evaluated:
-            raise ValueError("No tested root produced a positive, temporally valid root-to-tip regression.")
+            raise ValueError(
+                "No tested root produced a positive, temporally valid root-to-tip regression."
+            )
+
         _, rooting, outgroup_leaves, regression, distances = max(evaluated, key=lambda item: item[0])
         if rooting.startswith("optimized_branch_") and outgroup_leaves:
             winning_tree = loaded.copy(method="deepcopy")
@@ -641,12 +813,22 @@ class TemporalAnalyzer:
             winning_tree.set_outgroup(winning_outgroup)
             distances = {name: float(winning_tree.get_distance(name)) for name in ordered_usable}
             regression = linregress(usable_dates, [distances[name] for name in ordered_usable])
+
         if not math.isfinite(regression.slope) or regression.slope <= 0:
-            raise ValueError("The rooted tree has no positive temporal signal; a time scale cannot be estimated.")
+            raise ValueError(
+                "The rooted tree has no positive temporal signal; a time scale cannot be estimated."
+            )
+
         root_date = -float(regression.intercept) / float(regression.slope)
-        fitted = {name: float(regression.intercept + regression.slope * date) for name, date in usable.items()}
+        fitted = {
+            name: float(regression.intercept + regression.slope * date)
+            for name, date in usable.items()
+        }
         residuals = {name: distances[name] - fitted[name] for name in usable}
-        permutation_p_value: float | None = None
+
+        # Optional global or clade-stratified date-randomization permutation test
+
+        permutation_p_value = None
         if permutations:
             observed_r_squared = float(regression.rvalue**2)
             ordered_names = ordered_usable
@@ -669,10 +851,11 @@ class TemporalAnalyzer:
                     for group_idxs in stratum_indices.values():
                         sub_dates = [shuffled_dates[i] for i in group_idxs]
                         generator.shuffle(sub_dates)
-                        for i, d in zip(group_idxs, sub_dates, strict=True):
-                            shuffled_dates[i] = d
+                        for i, d_val in zip(group_idxs, sub_dates, strict=True):
+                            shuffled_dates[i] = d_val
                 else:
                     generator.shuffle(shuffled_dates)
+
                 best_null = 0.0
                 for candidate_values in candidate_distances:
                     null_regression = linregress(shuffled_dates, candidate_values)
@@ -684,8 +867,12 @@ class TemporalAnalyzer:
                     best_null = max(best_null, float(null_regression.rvalue**2))
                 if best_null >= observed_r_squared:
                     exceedances += 1
+
             permutation_p_value = (exceedances + 1) / (permutations + 1)
-        reported_p_value = permutation_p_value if permutation_p_value is not None else float(regression.pvalue)
+
+        reported_p_value = (
+            permutation_p_value if permutation_p_value is not None else float(regression.pvalue)
+        )
         return TemporalSignalResult(
             rate=float(regression.slope),
             intercept=float(regression.intercept),
@@ -720,12 +907,16 @@ class TemporalAnalyzer:
         *,
         midpoint_root: bool = True,
     ) -> Any:
-        """Attach deterministic calendar dates to every ETE3 node.
+        """
+        Assign strict-clock calendar dates to internal and terminal nodes of an ETE3 tree.
 
-        Internal dates follow the fitted strict-clock transform of root
-        distance. Tips retain an additional ``observed_date`` feature when a
-        sampling date is available. The returned topology is suitable for
-        exploratory time-tree plotting and lineage-through-time summaries.
+        Args:
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            signal (TemporalSignalResult): Fitted temporal signal supplying the clock rate and root date.
+            midpoint_root (bool): Whether to midpoint-root before dating. Defaults to True.
+
+        Returns:
+            Any: ETE3 tree whose nodes carry strict-clock calendar dates.
         """
 
         loaded = self.load_tree(tree, midpoint_root=False)
@@ -740,6 +931,7 @@ class TemporalAnalyzer:
             outgroup = loaded.get_midpoint_outgroup()
             if outgroup is not None:
                 loaded.set_outgroup(outgroup)
+
         for node in loaded.traverse("preorder"):
             distance = float(loaded.get_distance(node))
             fitted_date = signal.root_date + distance / signal.rate
@@ -748,48 +940,71 @@ class TemporalAnalyzer:
                 node.add_feature("observed_date", signal.sample_dates[node.name])
                 node.add_feature("fitted_date", fitted_date)
                 node.calendar_date = signal.sample_dates[node.name]
+
         epsilon = 1e-6
         for node in loaded.traverse("postorder"):
             if not node.is_leaf():
-                latest_allowed = min(float(child.calendar_date) for child in node.children) - epsilon
+                latest_allowed = (
+                    min(float(child.calendar_date) for child in node.children) - epsilon
+                )
                 node.calendar_date = min(float(node.calendar_date), latest_allowed)
         return loaded
 
     @staticmethod
     def lineage_through_time(tree: Any, *, points: int = 200) -> dict[str, list[float]]:
-        """Count branches crossing an evenly spaced calendar-time grid."""
+        """
+        Count active phylogenetic branches across an evenly spaced calendar-year grid.
+
+        Args:
+            tree (Any): Dated ETE3 tree to traverse.
+            points (int): Number of evenly spaced grid points across the tree's time span. Defaults to 200.
+
+        Returns:
+            dict[str, list[float]]: Calendar years and the matching count of active lineages at each grid point.
+        """
 
         if points < 2:
             raise ValueError("points must be at least two.")
         nodes = [node for node in tree.traverse() if not node.is_root()]
         if not nodes or any(not hasattr(node, "calendar_date") for node in tree.traverse()):
             raise ValueError("Every tree node must contain a calendar_date feature.")
+
         start = float(tree.calendar_date)
         end = max(float(node.calendar_date) for node in tree.iter_leaves())
         if end <= start:
             raise ValueError("Dated tree must span a positive calendar interval.")
+
         step = (end - start) / (points - 1)
-        times = [start + index * step for index in range(points)]
-        lineages = []
-        for time in times:
-            count = sum(
-                1
-                for node in nodes
-                if float(node.up.calendar_date) <= time <= float(node.calendar_date)
+        times = [start + idx * step for idx in range(points)]
+        lineages = [
+            float(
+                sum(
+                    1
+                    for node in nodes
+                    if float(node.up.calendar_date) <= t_val <= float(node.calendar_date)
+                )
             )
-            lineages.append(float(count))
+            for t_val in times
+        ]
         return {"time": times, "lineages": lineages}
 
 
 class PhylogeneticComparator:
-    """Compare whole-genome and gene-tree topologies on their shared tips."""
+    """
+    Topological concordance comparison across trees sharing four or more leaf identifiers.
+    """
 
     def robinson_foulds(self, first: str | Path | Any, second: str | Path | Any) -> dict[str, Any]:
-        """Calculate unrooted Robinson-Foulds distance after shared-tip pruning.
+        """
+        Compute unrooted Robinson-Foulds distance after pruning both trees to shared tips.
 
-        The normalized distance is zero for identical shared-tip bipartitions
-        and approaches one as topologies become maximally discordant. At least
-        four shared tips are required for an informative unrooted comparison.
+        Args:
+            first (str | Path | Any): First tree as a Newick path, Newick string, or ETE3 tree.
+            second (str | Path | Any): Second tree in any of the same forms.
+
+        Returns:
+            dict[str, Any]: Robinson-Foulds distance, its theoretical maximum, the normalized distance, and the
+                number of shared tips compared.
         """
 
         loader = TemporalAnalyzer()
@@ -798,6 +1013,7 @@ class PhylogeneticComparator:
         shared = sorted(set(first_tree.get_leaf_names()) & set(second_tree.get_leaf_names()))
         if len(shared) < 4:
             raise ValueError("Robinson-Foulds comparison requires at least four shared tips.")
+
         first_tree.prune(shared, preserve_branch_length=True)
         second_tree.prune(shared, preserve_branch_length=True)
         comparison = first_tree.robinson_foulds(second_tree, unrooted_trees=True)

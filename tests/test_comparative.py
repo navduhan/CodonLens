@@ -1,3 +1,6 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Unit tests for comparative and multivariate statistical analysis."""
 
 from __future__ import annotations
@@ -7,7 +10,7 @@ import statistics
 
 import pytest
 
-from codonkit.comparative import ComparativeAnalyzer
+from codonlens.comparative import ComparativeAnalyzer
 
 
 def test_summarize_handles_empty_nan_single_and_mixed_values() -> None:
@@ -275,7 +278,9 @@ def test_lda_default_shrinkage_and_validation_errors(monkeypatch: pytest.MonkeyP
         for row in range(4)
     ]
     hd_labels = ["G1"] * 4 + ["G2"] * 4 + ["G3"] * 4
-    shrunk_res = analyzer.linear_discriminant(hd_matrix, hd_labels, test_size=0.25, random_seed=3, shrinkage=True)
+    shrunk_res = analyzer.linear_discriminant(
+        hd_matrix, hd_labels, test_size=0.25, random_seed=3, shrinkage=True
+    )
     assert shrunk_res["shrinkage"] is True
     assert len(shrunk_res["projection"]) == 12
     assert len(shrunk_res["projection"][0]) == 2
@@ -285,7 +290,9 @@ def test_lda_default_shrinkage_and_validation_errors(monkeypatch: pytest.MonkeyP
 
     original_fit = LinearDiscriminantAnalysis.fit
 
-    def flaky_fit(self: LinearDiscriminantAnalysis, x_data: object, y_data: object) -> LinearDiscriminantAnalysis:
+    def flaky_fit(
+        self: LinearDiscriminantAnalysis, x_data: object, y_data: object
+    ) -> LinearDiscriminantAnalysis:
         if self.solver == "svd":
             raise np.linalg.LinAlgError("Simulated singular matrix")
         return original_fit(self, x_data, y_data)
@@ -326,7 +333,7 @@ def test_repeated_grouped_lda_never_leaks_groups_and_validates_inputs() -> None:
 
 def test_identify_optimal_codons_recovers_planted_codons_and_applies_bh_fdr() -> None:
     pytest.importorskip("scipy")
-    from codonkit import CodonAnalyzer, SequenceRecord
+    from codonlens import CodonAnalyzer, SequenceRecord
 
     seq_analyzer = CodonAnalyzer()
     results = []
@@ -340,9 +347,12 @@ def test_identify_optimal_codons_recovers_planted_codons_and_applies_bh_fdr() ->
         results.append(res)
 
     # 12 intermediate genes with moderate codon usage
-    mid_body = ("GCC" * 14 + "GCT" * 6 + "GCA" * 2 + "GCG" * 2) + (
-        "CTG" * 16 + "CTC" * 6 + "CTT" * 4 + "CTA" * 4 + "TTA" * 3 + "TTG" * 3
-    ) + ("TTC" * 12 + "TTT" * 8) + ("AAG" * 12 + "AAA" * 8)
+    mid_body = (
+        ("GCC" * 14 + "GCT" * 6 + "GCA" * 2 + "GCG" * 2)
+        + ("CTG" * 16 + "CTC" * 6 + "CTT" * 4 + "CTA" * 4 + "TTA" * 3 + "TTG" * 3)
+        + ("TTC" * 12 + "TTT" * 8)
+        + ("AAG" * 12 + "AAA" * 8)
+    )
     for idx in range(12):
         rec = SequenceRecord(f"mid_{idx}", "ATG" + mid_body + "TAA")
         res = seq_analyzer.analyze(rec)
@@ -442,8 +452,7 @@ def test_identify_optimal_codons_validation_errors() -> None:
 
     comp = ComparativeAnalyzer()
     valid_items = [
-        SimpleNamespace(metrics={"enc": 30.0 + idx}, codon_counts={"GCC": 10, "GCT": 5})
-        for idx in range(5)
+        SimpleNamespace(metrics={"enc": 30.0 + idx}, codon_counts={"GCC": 10, "GCT": 5}) for idx in range(5)
     ]
 
     with pytest.raises(ValueError, match="quantile"):

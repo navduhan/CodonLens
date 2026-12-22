@@ -1,32 +1,27 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Evolutionary Codon-Usage Diagnostics
+Evolutionary codon-usage diagnostics and pairwise/sliding Nei-Gojobori dN/dS estimators.
 
-This module supplies data for ENC-GC3, neutrality, and Parity Rule 2 analyses.
-The methods return numeric summaries suitable for plotting and group analysis
-without coupling the scientific calculations to a plotting backend.
-
-Classes:
-    - EvolutionaryMetrics: Mutation/selection-oriented codon diagnostics.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Computes Wright's mutation-only expected ENC curve, relative ENC deviation (delta_ENC),
+GC12-versus-GC3 neutrality regression, Parity Rule 2 (PR2) third-position biases, and
+Nei & Gojobori (1986) synonymous/nonsynonymous substitution rates with Jukes-Cantor correction.
 """
-
-from __future__ import annotations
 
 import itertools
 import math
 from collections.abc import Sequence
 from typing import Any
 
-from ..genetic_code import GeneticCode
-from ..models import SequenceRecord
+from codonlens.genetic_code import GeneticCode
+from codonlens.models import SequenceRecord
 
 
 def _jukes_cantor(p: float) -> float:
-    """Apply Jukes-Cantor multiple-hit correction to substitution proportion."""
+    """
+    Apply Jukes-Cantor multiple-hit correction to an observed substitution proportion p.
+    """
 
     if p <= 0.0:
         return 0.0
@@ -41,17 +36,13 @@ def _codon_site_counts(
     *,
     stop_in_sites: bool = True,
 ) -> tuple[dict[str, float], dict[str, float]]:
-    """Precompute single-step synonymous and nonsynonymous sites per sense codon.
-
-    When ``stop_in_sites=True`` (the classical Nei & Gojobori 1986 Table 1 and
-    Biopython NG86 convention), each codon position has 3 single-nucleotide
-    substitutions in the denominator (``syn / 3.0``). When ``stop_in_sites=False``,
-    stop-producing neighbors are excluded from the site denominator
-    (``syn / nonstop``).
+    """
+    Precompute single-step synonymous and nonsynonymous site counts per sense codon.
     """
 
     s_map: dict[str, float] = {}
     n_map: dict[str, float] = {}
+
     for codon, aa in code.forward_table.items():
         if aa == "*":
             continue
@@ -75,11 +66,14 @@ def _codon_site_counts(
                 syn_sites += syn / nonstop
         s_map[codon] = syn_sites
         n_map[codon] = 3.0 - syn_sites
+
     return s_map, n_map
 
 
 def _pathway_differences(c1: str, c2: str, code: GeneticCode) -> tuple[float, float]:
-    """Count average synonymous and nonsynonymous steps across minimal pathways."""
+    """
+    Average synonymous and nonsynonymous steps across minimal stop-free mutational pathways.
+    """
 
     diff_positions = [pos for pos in range(3) if c1[pos] != c2[pos]]
     k = len(diff_positions)
@@ -90,6 +84,7 @@ def _pathway_differences(c1: str, c2: str, code: GeneticCode) -> tuple[float, fl
 
     valid_paths: list[tuple[int, int]] = []
     all_paths: list[tuple[int, int]] = []
+
     for perm in itertools.permutations(diff_positions):
         curr = c1
         syn_steps = 0
@@ -118,46 +113,94 @@ def _pathway_differences(c1: str, c2: str, code: GeneticCode) -> tuple[float, fl
 
 
 class EvolutionaryMetrics:
-    """Calculate expected ENC and compositional evolutionary summaries."""
+    """
+    Calculators for ENC-GC3 expectations, neutrality slopes, PR2 coordinates, and NG86 dN/dS.
+    """
 
     @staticmethod
     def expected_enc(gc3: float) -> float:
-        """Return Wright's mutation-only expected ENC for a GC3 fraction."""
+        """
+        Compute Wright's mutation-only expected ENC value at a given GC3s fraction.
+
+        Args:
+            gc3 (float): Synonymous third-position GC fraction, between 0.0 and 1.0.
+
+        Returns:
+            float: Expected effective number of codons under mutation alone at that GC3s value.
+        """
 
         gc3 = max(0.0, min(1.0, gc3))
-        denominator = gc3**2 + (1 - gc3) ** 2
-        return 2 + gc3 + 29 / denominator
+        denominator = gc3**2 + (1.0 - gc3) ** 2
+        return 2.0 + gc3 + 29.0 / denominator
 
     @staticmethod
     def delta_enc(enc_observed: float, gc3s: float) -> float:
-        """Return relative ENC deviation below Wright's expected curve."""
+        """
+        Compute relative departure below Wright's expected ENC curve: (ENC_exp - ENC_obs) / ENC_exp.
+
+        Args:
+            enc_observed (float): Observed effective number of codons.
+            gc3s (float): Synonymous third-position GC fraction.
+
+        Returns:
+            float: Relative shortfall below Wright's expected curve; positive values indicate selection beyond
+                mutational bias.
+        """
 
         expected = EvolutionaryMetrics.expected_enc(gc3s)
         return (expected - enc_observed) / expected
 
     @staticmethod
     def neutrality(gc1: Sequence[float], gc2: Sequence[float], gc3: Sequence[float]) -> dict[str, float]:
-        """Fit GC12 against GC3 and report slope, intercept, and R-squared."""
+        """
+        Fit ordinary least-squares regression of GC12 against GC3 across a sequence set.
+
+        Args:
+            gc1 (Sequence[float]): First-position GC fractions, one per sequence.
+            gc2 (Sequence[float]): Second-position GC fractions, one per sequence.
+            gc3 (Sequence[float]): Third-position GC fractions, one per sequence.
+
+        Returns:
+            dict[str, float]: Regression slope, intercept, and coefficient of determination; a slope near 1.0
+                indicates mutational dominance.
+        """
 
         if not (len(gc1) == len(gc2) == len(gc3)) or not gc3:
             raise ValueError("GC1, GC2, and GC3 must have equal non-zero lengths.")
-        y = [(a + b) / 2 for a, b in zip(gc1, gc2, strict=True)]
+
+        y = [(a + b) / 2.0 for a, b in zip(gc1, gc2, strict=True)]
         x_mean, y_mean = sum(gc3) / len(gc3), sum(y) / len(y)
-        denominator = sum((value - x_mean) ** 2 for value in gc3)
+        denominator = sum((val - x_mean) ** 2 for val in gc3)
         slope = (
-            sum((x - x_mean) * (target - y_mean) for x, target in zip(gc3, y, strict=True)) / denominator
+            sum((x - x_mean) * (target - y_mean) for x, target in zip(gc3, y, strict=True))
+            / denominator
             if denominator
             else 0.0
         )
         intercept = y_mean - slope * x_mean
         fitted = [intercept + slope * x for x in gc3]
         total = sum((target - y_mean) ** 2 for target in y)
-        residual = sum((target - estimate) ** 2 for target, estimate in zip(y, fitted, strict=True))
-        return {"slope": slope, "intercept": intercept, "r_squared": 1 - residual / total if total else 0.0}
+        residual = sum((target - est) ** 2 for target, est in zip(y, fitted, strict=True))
+        return {
+            "slope": slope,
+            "intercept": intercept,
+            "r_squared": 1.0 - residual / total if total else 0.0,
+        }
 
     @staticmethod
     def parity_rule_2(a3: float, t3: float, g3: float, c3: float) -> dict[str, float]:
-        """Return PR2 coordinates A3/(A3+T3) and G3/(G3+C3)."""
+        """
+        Compute Parity Rule 2 (PR2) coordinates A3/(A3+T3) and G3/(G3+C3).
+
+        Args:
+            a3 (float): Count or fraction of adenine at third positions.
+            t3 (float): Count or fraction of thymine at third positions.
+            g3 (float): Count or fraction of guanine at third positions.
+            c3 (float): Count or fraction of cytosine at third positions.
+
+        Returns:
+            dict[str, float]: PR2 plot coordinates; both at 0.5 indicate no strand-specific mutational bias.
+        """
 
         return {
             "at_bias": a3 / (a3 + t3) if a3 + t3 else 0.5,
@@ -172,7 +215,21 @@ class EvolutionaryMetrics:
         genetic_code: GeneticCode | None = None,
         stop_in_sites: bool = True,
     ) -> dict[str, float]:
-        """Estimate pairwise dN/dS via Nei & Gojobori (1986) with Jukes-Cantor."""
+        """
+        Estimate pairwise dN, dS, and omega (dN/dS) via Nei & Gojobori (1986) + Jukes-Cantor.
+
+        Args:
+            seq1 (str): First aligned coding sequence.
+            seq2 (str): Second aligned coding sequence of equal length.
+            genetic_code (GeneticCode | None): Genetic code used for synonymous site counting. None uses the
+                instance default.
+            stop_in_sites (bool): Whether stop substitutions count toward the site denominator (syn / 3.0,
+                classical Nei-Gojobori). False excludes them (syn / nonstop). Defaults to True.
+
+        Returns:
+            dict[str, float]: Synonymous and nonsynonymous site and substitution counts with Jukes-Cantor
+                corrected dN, dS, and omega.
+        """
 
         s1 = "".join(seq1.upper().replace("U", "T").split())
         s2 = "".join(seq2.upper().replace("U", "T").split())
@@ -213,6 +270,7 @@ class EvolutionaryMetrics:
         pn = n_diffs / n_sites if n_sites > 0.0 else 0.0
         ds = _jukes_cantor(ps)
         dn = _jukes_cantor(pn)
+
         if ds > 0.0 and math.isfinite(dn) and math.isfinite(ds):
             omega = dn / ds
         elif dn == 0.0 and ds == 0.0:
@@ -243,10 +301,26 @@ class EvolutionaryMetrics:
         genetic_code: GeneticCode | None = None,
         stop_in_sites: bool = True,
     ) -> list[dict[str, float]]:
-        """Calculate Nei-Gojobori dN/dS over sliding aligned-codon windows."""
+        """
+        Compute Nei-Gojobori dN/dS over overlapping aligned-codon windows.
+
+        Args:
+            seq1 (str): First aligned coding sequence.
+            seq2 (str): Second aligned coding sequence of equal length.
+            window (int): Window width in codons. Defaults to 50.
+            step (int): Codons advanced between windows. Defaults to 10.
+            genetic_code (GeneticCode | None): Genetic code used for synonymous site counting. None uses the
+                instance default.
+            stop_in_sites (bool): Whether stop substitutions count toward the site denominator. Defaults to
+                True.
+
+        Returns:
+            list[dict[str, float]]: One record per window giving its codon range and local dN, dS, and omega.
+        """
 
         if window < 1 or step < 1:
             raise ValueError("window and step must be positive integers.")
+
         s1 = "".join(seq1.upper().replace("U", "T").split())
         s2 = "".join(seq2.upper().replace("U", "T").split())
         if len(s1) != len(s2) or len(s1) == 0 or len(s1) % 3 != 0:
@@ -255,7 +329,10 @@ class EvolutionaryMetrics:
         total_codons = len(s1) // 3
         if total_codons < window:
             stats = EvolutionaryMetrics.dnds_nei_gojobori(
-                s1, s2, genetic_code=genetic_code, stop_in_sites=stop_in_sites
+                s1,
+                s2,
+                genetic_code=genetic_code,
+                stop_in_sites=stop_in_sites,
             )
             return [{"start_codon": 1.0, "end_codon": float(total_codons), **stats}]
 
@@ -266,7 +343,10 @@ class EvolutionaryMetrics:
             sub2 = s2[start * 3 : end * 3]
             try:
                 stats = EvolutionaryMetrics.dnds_nei_gojobori(
-                    sub1, sub2, genetic_code=genetic_code, stop_in_sites=stop_in_sites
+                    sub1,
+                    sub2,
+                    genetic_code=genetic_code,
+                    stop_in_sites=stop_in_sites,
                 )
             except ValueError:
                 continue
@@ -283,7 +363,20 @@ class EvolutionaryMetrics:
         genetic_code: GeneticCode | None = None,
         stop_in_sites: bool = True,
     ) -> list[dict[str, Any]]:
-        """Compute Nei-Gojobori dN/dS across all aligned record pairs (i < j)."""
+        """
+        Compute Nei-Gojobori dN/dS across all unique aligned record pairs (i < j).
+
+        Args:
+            records (Sequence[SequenceRecord]): Aligned coding sequence records compared in all unique pairs.
+            genetic_code (GeneticCode | None): Genetic code used for synonymous site counting. None uses the
+                instance default.
+            stop_in_sites (bool): Whether stop substitutions count toward the site denominator. Defaults to
+                True.
+
+        Returns:
+            list[dict[str, Any]]: One record per sequence pair giving both identifiers and the estimated dN, dS,
+                and omega.
+        """
 
         rows: list[dict[str, Any]] = []
         for i in range(len(records)):

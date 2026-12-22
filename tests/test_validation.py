@@ -1,10 +1,13 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Tests for coding-sequence normalization and validation policies."""
 
 import pytest
 
-from codonkit.exceptions import SequenceValidationError
-from codonkit.models import SequenceRecord, ValidationConfig
-from codonkit.validation import SequenceValidator
+from codonlens.exceptions import SequenceValidationError
+from codonlens.models import SequenceRecord, ValidationConfig
+from codonlens.validation import SequenceValidator
 
 
 def test_valid_complete_cds() -> None:

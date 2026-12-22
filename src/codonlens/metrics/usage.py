@@ -1,27 +1,19 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Codon-Usage Metrics
+Intrinsic and reference-based codon-usage estimators across NCBI translation tables.
 
-This module calculates codon counts, RSCU, ENC, FOP, CBI, intrinsic codon
-deviation, amino-acid composition, and reference frequencies. Implementations
-operate on codon iterables and explicitly exclude termination and ambiguous
-codons unless a metric documents otherwise.
-
-Classes:
-    - CodonUsageMetrics: Genetic-code-aware codon-bias statistics.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Computes sense-codon counts, RSCU, Wright ENC, Novembre background-corrected ENC',
+Sun pseudocount-weighted ENC, FOP, CBI, intrinsic codon deviation (ICDI), amino-acid
+fractions, GRAVY hydropathy, and aromaticity.
 """
-
-from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Iterable, Mapping
 
-from ..exceptions import AnalysisError
-from ..genetic_code import GeneticCode
+from codonlens.exceptions import AnalysisError
+from codonlens.genetic_code import GeneticCode
 
 KYTE_DOOLITTLE_HYDROPATHY: dict[str, float] = {
     "I": 4.5,
@@ -45,41 +37,83 @@ KYTE_DOOLITTLE_HYDROPATHY: dict[str, float] = {
     "K": -3.9,
     "R": -4.5,
 }
+
 AROMATIC_AMINO_ACIDS = frozenset({"F", "Y", "W"})
 
 
 class CodonUsageMetrics:
-    """Calculate intrinsic and reference-aware codon-usage statistics."""
+    """
+    Genetic-code-aware calculators for codon counts, RSCU, ENC variants, FOP, CBI, and ICDI.
+    """
 
-    def __init__(self, genetic_code: GeneticCode | None = None) -> None:
-        """Initialize calculations for a selected genetic code."""
+    def __init__(self, genetic_code: GeneticCode | None = None):
+        """
+        Initialize codon-usage calculators for an active NCBI translation table.
+
+        Args:
+            genetic_code (GeneticCode | None): Translation table (defaults to table 1).
+        """
 
         self.genetic_code = genetic_code or GeneticCode.from_ncbi(1)
 
     def counts(self, codons: Iterable[str], *, include_stops: bool = False) -> dict[str, int]:
-        """Count unambiguous recognized codons and return a 64-codon map."""
+        """
+        Tally unambiguous codons across all sense (and optionally stop) triplets.
+
+        Args:
+            codons (Iterable[str]): Codon triplets to tally.
+            include_stops (bool): Whether to include stop codons in the tally. Defaults to False.
+
+        Returns:
+            dict[str, int]: Mapping from codon to observed count, covering every unambiguous codon encountered.
+        """
 
         observed = Counter(codon.upper().replace("U", "T") for codon in codons)
         return {
             codon: observed.get(codon, 0)
-            for codon, amino_acid in sorted(self.genetic_code.forward_table.items())
-            if include_stops or amino_acid != "*"
+            for codon, aa in sorted(self.genetic_code.forward_table.items())
+            if include_stops or aa != "*"
         }
 
     def frequencies(self, codons: Iterable[str]) -> dict[str, float]:
-        """Return global sense-codon relative frequencies summing to one."""
+        """
+        Return normalized sense-codon proportions summing to 1.0.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to normalize.
+
+        Returns:
+            dict[str, float]: Mapping from codon to its proportion of all sense codons, summing to 1.0.
+        """
 
         counts = self.counts(codons)
         total = sum(counts.values())
         return {codon: count / total if total else 0.0 for codon, count in counts.items()}
 
     def rscu(self, codons: Iterable[str]) -> dict[str, float]:
-        """Calculate Relative Synonymous Codon Usage for every sense codon."""
+        """
+        Compute Relative Synonymous Codon Usage (RSCU) across all sense codons.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+
+        Returns:
+            dict[str, float]: Mapping from codon to its RSCU value, the observed count divided by the mean count
+                expected under uniform synonymous usage.
+        """
 
         return self.rscu_from_counts(self.counts(codons))
 
     def rscu_from_counts(self, counts: Mapping[str, int | float]) -> dict[str, float]:
-        """Calculate RSCU directly from an existing codon-count mapping."""
+        """
+        Compute RSCU values directly from an existing codon-count mapping.
+
+        Args:
+            counts (Mapping[str, int | float]): Precomputed mapping from codon to observed count.
+
+        Returns:
+            dict[str, float]: Mapping from codon to its RSCU value.
+        """
 
         result: dict[str, float] = {}
         for amino_acid, family in self.genetic_code.synonymous_codons.items():
@@ -87,12 +121,23 @@ class CodonUsageMetrics:
                 continue
             total = sum(float(counts.get(codon, 0.0)) for codon in family)
             result.update(
-                {codon: (float(counts.get(codon, 0.0)) * len(family) / total if total else 0.0) for codon in family}
+                {
+                    codon: (float(counts.get(codon, 0.0)) * len(family) / total if total else 0.0)
+                    for codon in family
+                }
             )
         return dict(sorted(result.items()))
 
     def amino_acid_composition(self, codons: Iterable[str]) -> dict[str, float]:
-        """Return fractional one-letter amino-acid composition."""
+        """
+        Compute fractional amino-acid composition across translated sense codons.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to translate and tally.
+
+        Returns:
+            dict[str, float]: Mapping from amino acid single-letter symbol to its fractional composition.
+        """
 
         amino_acids = [self.genetic_code.translate(codon) for codon in codons]
         counts = Counter(aa for aa in amino_acids if aa and aa != "*")
@@ -104,25 +149,30 @@ class CodonUsageMetrics:
         }
 
     def enc(self, codons: Iterable[str]) -> float:
-        """Estimate effective number of codons using homozygosity by family.
+        """
+        Estimate Wright (1990) effective number of codons generalized across NCBI genetic codes.
 
-        The estimator generalizes Wright's family-degeneracy formulation across
-        any NCBI genetic code with an unbiased within-family homozygosity
-        correction. Missing degeneracy classes contribute their neutral
-        expectation, keeping ENC bounded between the number of sense amino-acid
-        families and the number of sense codons (20 to 61 for standard code 1).
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+
+        Returns:
+            float: Wright effective number of codons, bounded between 20 and the number of sense codons in the
+                active genetic code.
         """
 
         counts = self.counts(codons)
         if sum(counts.values()) == 0:
             raise AnalysisError("ENC calculation requires at least one unambiguous sense codon.")
+
         sense_families = [
-            family for amino_acid, family in self.genetic_code.synonymous_codons.items() if amino_acid != "*"
+            family for aa, family in self.genetic_code.synonymous_codons.items() if aa != "*"
         ]
         if not sense_families:
             return 0.0
+
         family_counts = Counter(len(family) for family in sense_families)
         family_f: dict[int, list[float]] = {size: [] for size in sorted(family_counts) if size > 1}
+
         for family in sense_families:
             size = len(family)
             if size == 1:
@@ -130,12 +180,16 @@ class CodonUsageMetrics:
             values = [counts[codon] for codon in family]
             n = sum(values)
             if n > 1:
-                f_value = (sum(value * value for value in values) - n) / (n * (n - 1))
-                family_f[size].append(max(f_value, 1 / size))
-        means = {size: (sum(values) / len(values) if values else 1 / size) for size, values in family_f.items()}
+                f_value = (sum(val * val for val in values) - n) / (n * (n - 1))
+                family_f[size].append(max(f_value, 1.0 / size))
+
+        means = {
+            size: (sum(vals) / len(vals) if vals else 1.0 / size) for size, vals in family_f.items()
+        }
         value = float(family_counts.get(1, 0))
         for size in sorted(means):
             value += family_counts[size] / means[size]
+
         min_enc = float(len(sense_families))
         max_enc = float(sum(len(family) for family in sense_families))
         return min(max_enc, max(min_enc, value))
@@ -145,20 +199,34 @@ class CodonUsageMetrics:
         codons: Iterable[str],
         background_freqs: Mapping[str, float] | None = None,
     ) -> float:
-        """Estimate Novembre (2002) background-composition-corrected ENC (Nc')."""
+        """
+        Estimate Novembre (2002) background-composition-corrected effective number of codons (Nc').
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+            background_freqs (Mapping[str, float] | None): Background nucleotide composition used to correct for
+                mutational GC bias. None derives it from the supplied codons.
+
+        Returns:
+            float: Background-corrected effective number of codons (Nc').
+        """
 
         sense_codons = [
             normalized
             for codon in codons
-            if self.genetic_code.translate(normalized := codon.upper().replace("U", "T")) not in {None, "*"}
+            if self.genetic_code.translate(normalized := codon.upper().replace("U", "T"))
+            not in {None, "*"}
         ]
         if not sense_codons:
             raise AnalysisError("Novembre ENC calculation requires at least one unambiguous sense codon.")
+
         sense_families = [
-            family for amino_acid, family in self.genetic_code.synonymous_codons.items() if amino_acid != "*"
+            family for aa, family in self.genetic_code.synonymous_codons.items() if aa != "*"
         ]
         if not sense_families:
             return 0.0
+
+        # Resolve empirical or user-supplied background mononucleotide probabilities
 
         if background_freqs is None:
             joined = "".join(sense_codons)
@@ -181,11 +249,18 @@ class CodonUsageMetrics:
             probs = {base: raw_bg[base] / bg_total for base in "ACGT"}
 
         prob_sum = sum(probs.values())
-        probs = {base: probs[base] / prob_sum for base in "ACGT"} if prob_sum > 0.0 else {base: 0.25 for base in "ACGT"}
+        probs = (
+            {base: probs[base] / prob_sum for base in "ACGT"}
+            if prob_sum > 0.0
+            else {base: 0.25 for base in "ACGT"}
+        )
+
+        # Evaluate Pearson chi-squared departure from expected codon probabilities per family
 
         observed = Counter(sense_codons)
         family_counts = Counter(len(family) for family in sense_families)
         family_f: dict[int, list[float]] = {size: [] for size in sorted(family_counts) if size > 1}
+
         for family in sense_families:
             k = len(family)
             if k <= 1:
@@ -200,41 +275,57 @@ class CodonUsageMetrics:
             floored = [max(val, 1e-9) for val in raw_expected]
             floored_sum = sum(floored)
             expected = [val / floored_sum for val in floored]
-            chi_sq = sum(((n_c - n * e_c) ** 2) / (n * e_c) for n_c, e_c in zip(n_vals, expected, strict=True))
+            chi_sq = sum(
+                ((n_c - n * e_c) ** 2) / (n * e_c) for n_c, e_c in zip(n_vals, expected, strict=True)
+            )
             f_prime = (chi_sq + n - k) / (k * (n - 1))
             family_f[k].append(max(f_prime, 1.0 / k))
 
-        means = {size: (sum(values) / len(values) if values else 1.0 / size) for size, values in family_f.items()}
+        means = {
+            size: (sum(vals) / len(vals) if vals else 1.0 / size) for size, vals in family_f.items()
+        }
         value = float(family_counts.get(1, 0))
         for size in sorted(means):
             value += family_counts[size] / means[size]
+
         min_enc = float(len(sense_families))
         max_enc = float(sum(len(family) for family in sense_families))
         return min(max_enc, max(min_enc, value))
 
     def enc_sun(self, codons: Iterable[str], *, subfamily_split: bool = True) -> float:
-        """Estimate Sun, Yang & Xia (2013) pseudocount-weighted ENC.
+        """
+        Estimate Sun, Yang & Xia (2013) pseudocount-weighted ENC across 5'-box subfamilies.
 
-        When ``subfamily_split=True`` (default, matching Sun et al. 2013 and
-        ``cubar::get_enc(level='subfam')``), compound six-fold families are
-        partitioned by their first two nucleotides into two-fold and four-fold
-        subfamilies, unit pseudocounts stabilize ``F_CF``, and within-class
-        averages are weighted by observed subfamily codon counts ``n_CF``.
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+            subfamily_split (bool): Whether to split compound six-fold families into 5' dinucleotide
+                subfamilies. Defaults to True.
+
+        Returns:
+            float: Pseudocount-weighted effective number of codons.
+
+        Raises:
+            AnalysisError: If no unambiguous sense codon is present in the input.
         """
 
         counts = self.counts(codons)
         if sum(counts.values()) == 0:
             raise AnalysisError("Sun ENC calculation requires at least one unambiguous sense codon.")
+
         families = (
             list(self.genetic_code.synonymous_subfamilies.values())
             if subfamily_split
-            else [family for amino_acid, family in self.genetic_code.synonymous_codons.items() if amino_acid != "*"]
+            else [
+                family for aa, family in self.genetic_code.synonymous_codons.items() if aa != "*"
+            ]
         )
         if not families:
             return 0.0
+
         family_counts = Counter(len(family) for family in families)
         weighted_num: dict[int, float] = {size: 0.0 for size in sorted(family_counts) if size > 1}
         weighted_den: dict[int, float] = {size: 0.0 for size in sorted(family_counts) if size > 1}
+
         for family in families:
             k = len(family)
             if k <= 1:
@@ -252,12 +343,21 @@ class CodonUsageMetrics:
                 value += family_counts[size] / max(f_bar, 1.0 / size)
             else:
                 value += float(family_counts[size] * size)
+
         min_enc = float(len(families))
         max_enc = float(sum(len(family) for family in families))
         return min(max_enc, max(min_enc, value))
 
     def gravy(self, codons: Iterable[str]) -> float:
-        """Return mean Kyte & Doolittle (1982) hydropathy over sense codons."""
+        """
+        Compute mean Kyte-Doolittle (1982) GRAVY hydropathy across translated sense codons.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to translate and score.
+
+        Returns:
+            float: Mean Kyte-Doolittle hydropathy of the translated residues.
+        """
 
         scores = [
             KYTE_DOOLITTLE_HYDROPATHY[aa]
@@ -269,7 +369,15 @@ class CodonUsageMetrics:
         return sum(scores) / len(scores) if scores else 0.0
 
     def aromaticity(self, codons: Iterable[str]) -> float:
-        """Return fraction of translated sense amino acids in {F, Y, W}."""
+        """
+        Compute the fraction of translated sense residues belonging to {F, Y, W}.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to translate and score.
+
+        Returns:
+            float: Fraction of translated residues that are phenylalanine, tyrosine, or tryptophan.
+        """
 
         sense_aas = [
             aa
@@ -279,9 +387,20 @@ class CodonUsageMetrics:
         return sum(aa in AROMATIC_AMINO_ACIDS for aa in sense_aas) / len(sense_aas) if sense_aas else 0.0
 
     def optimal_codons(self, reference_counts: Mapping[str, int | float]) -> set[str]:
-        """Select the most frequent codon(s) in each synonymous family."""
+        """
+        Identify the highest-count codon(s) within each degenerate synonymous family.
 
-        normalized_counts = {codon.upper().replace("U", "T"): float(value) for codon, value in reference_counts.items()}
+        Args:
+            reference_counts (Mapping[str, int | float]): Reference codon counts defining the highly expressed
+                gene set.
+
+        Returns:
+            set[str]: Set of codons that are most frequent within their own degenerate synonymous family.
+        """
+
+        normalized_counts = {
+            codon.upper().replace("U", "T"): float(val) for codon, val in reference_counts.items()
+        }
         optimal: set[str] = set()
         for amino_acid, family in self.genetic_code.synonymous_codons.items():
             if amino_acid == "*" or len(family) == 1:
@@ -291,7 +410,16 @@ class CodonUsageMetrics:
         return optimal
 
     def fop(self, codons: Iterable[str], optimal_codons: set[str]) -> float:
-        """Calculate frequency of optimal codons among synonymous sense codons."""
+        """
+        Compute Frequency of Optimal Codons (FOP) over degenerate sense codons.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+            optimal_codons (set[str]): Codons treated as translationally optimal.
+
+        Returns:
+            float: Proportion of degenerate sense codons drawn from the optimal set.
+        """
 
         normalized_optimal = {codon.upper().replace("U", "T") for codon in optimal_codons}
         eligible = [
@@ -305,16 +433,29 @@ class CodonUsageMetrics:
             )
             > 1
         ]
-        return sum(codon in normalized_optimal for codon in eligible) / len(eligible) if eligible else 0.0
+        return (
+            sum(codon in normalized_optimal for codon in eligible) / len(eligible) if eligible else 0.0
+        )
 
     def cbi(self, codons: Iterable[str], optimal_codons: set[str]) -> float:
-        """Calculate Codon Bias Index relative to a selected optimal-codon set."""
+        """
+        Compute Bennetzen & Hall (1982) Codon Bias Index (CBI) relative to an optimal-codon set.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+            optimal_codons (set[str]): Codons treated as translationally optimal.
+
+        Returns:
+            float: Codon Bias Index, 0.0 under random synonymous usage and 1.0 when only optimal codons are
+                used.
+        """
 
         codon_list = list(codons)
         counts = self.counts(codon_list)
         observed = sum(counts.get(codon, 0) for codon in optimal_codons)
         expected = 0.0
         maximum = 0
+
         for amino_acid, family in self.genetic_code.synonymous_codons.items():
             if amino_acid == "*" or len(family) == 1:
                 continue
@@ -322,11 +463,21 @@ class CodonUsageMetrics:
             family_optimal = len(set(family) & optimal_codons)
             expected += family_total * family_optimal / len(family)
             maximum += family_total
+
         denominator = maximum - expected
         return (observed - expected) / denominator if denominator else 0.0
 
     def icdi(self, codons: Iterable[str]) -> float:
-        """Calculate intrinsic codon deviation from equal synonymous usage."""
+        """
+        Compute Intrinsic Codon Deviation Index (ICDI) relative to uniform synonymous usage.
+
+        Args:
+            codons (Iterable[str]): Sense codon triplets to score.
+
+        Returns:
+            float: Intrinsic Codon Deviation Index, 0.0 under uniform synonymous usage and 1.0 under maximal
+                bias.
+        """
 
         counts = self.counts(codons)
         deviations: list[float] = []
@@ -335,6 +486,8 @@ class CodonUsageMetrics:
                 continue
             total = sum(counts[codon] for codon in family)
             if total:
-                equal = 1 / len(family)
-                deviations.append(sum(abs(counts[codon] / total - equal) for codon in family) / (2 * (1 - equal)))
+                equal = 1.0 / len(family)
+                deviations.append(
+                    sum(abs(counts[codon] / total - equal) for codon in family) / (2.0 * (1.0 - equal))
+                )
         return sum(deviations) / len(deviations) if deviations else 0.0

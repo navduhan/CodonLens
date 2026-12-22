@@ -1,4 +1,7 @@
-"""Tests for dependency-aware CodonKit visualization managers."""
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
+"""Tests for dependency-aware CodonLens visualization managers."""
 
 from __future__ import annotations
 
@@ -7,11 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from codonkit import CodonAnalyzer, SequenceRecord
-from codonkit.analyzer import AnalysisConfig
-from codonkit.models import ValidationConfig
-from codonkit.references import ReferenceManager, ReferenceProfile
-from codonkit.visualization import PlotManager, PublicationPlotManager
+from codonlens import CodonAnalyzer, SequenceRecord
+from codonlens.analyzer import AnalysisConfig
+from codonlens.models import ValidationConfig
+from codonlens.references import ReferenceManager, ReferenceProfile
+from codonlens.visualization import PlotManager, PublicationPlotManager
 
 
 def _sample_results(group_key: str = "genotype"):
@@ -183,7 +186,9 @@ def test_rscu_similarity_and_pca_visualizations() -> None:
         assert pca.axes
         assert correlation.axes
         codon_labels = [
-            text for text in pca.axes[0].texts if len(text.get_text()) == 3 and set(text.get_text()) <= set("ACGT")
+            text
+            for text in pca.axes[0].texts
+            if len(text.get_text()) == 3 and set(text.get_text()) <= set("ACGT")
         ]
         assert codon_labels
         pca.canvas.draw()
@@ -415,7 +420,9 @@ def test_coa_biplot_static_and_interactive(tmp_path: Path) -> None:
         pub.coa_biplot(results, max_codons=0)
 
     identical = [
-        CodonAnalyzer().analyze(SequenceRecord(f"id_{i}", "ATG" + "GCT" * 10 + "TAA", metadata={"genotype": "A"}))
+        CodonAnalyzer().analyze(
+            SequenceRecord(f"id_{i}", "ATG" + "GCT" * 10 + "TAA", metadata={"genotype": "A"})
+        )
         for i in range(3)
     ]
     with pytest.raises(ValueError, match="variation"):
@@ -431,11 +438,7 @@ def test_coa_biplot_static_and_interactive(tmp_path: Path) -> None:
         fig.canvas.draw()
         renderer = fig.canvas.get_renderer()
         boxes = [t.get_window_extent(renderer=renderer) for t in codon_texts]
-        assert not any(
-            first.overlaps(second)
-            for idx, first in enumerate(boxes)
-            for second in boxes[idx + 1 :]
-        )
+        assert not any(first.overlaps(second) for idx, first in enumerate(boxes) for second in boxes[idx + 1 :])
         out_png = pub.save(fig, tmp_path / "coa.png", dpi=72)
         assert out_png.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     finally:
@@ -455,7 +458,7 @@ def test_rscu_clustermap_and_scipy_guard(tmp_path: Path, monkeypatch: pytest.Mon
 
     import builtins
 
-    from codonkit.exceptions import OptionalDependencyError
+    from codonlens.exceptions import OptionalDependencyError
 
     plt = pytest.importorskip("matplotlib.pyplot")
     pytest.importorskip("scipy")
@@ -538,7 +541,7 @@ def test_positional_dinucleotides_fallback_and_null_band(tmp_path: Path) -> None
 def test_metagene_ramp_optimal_volcano_and_optimization_summary(tmp_path: Path) -> None:
     """Metagene ramp, optimal-codon volcano, and optimization summary should render cleanly."""
 
-    from codonkit.optimizer import CodonOptimizer, OptimizationConfig
+    from codonlens.optimizer import CodonOptimizer, OptimizationConfig
 
     plt = pytest.importorskip("matplotlib.pyplot")
     pub = PublicationPlotManager()
@@ -631,8 +634,8 @@ def test_metagene_ramp_optimal_volcano_and_optimization_summary(tmp_path: Path) 
 def test_ete3_tree_with_heatmap_standardized_and_raw(tmp_path: Path) -> None:
     """ETE3TreePlotter.tree_with_heatmap should align tree leaves and trait columns cleanly."""
 
-    from codonkit.phylo_visualization import ETE3TreePlotter
-    from codonkit.phylogenetics import TemporalAnalyzer
+    from codonlens.phylo_visualization import ETE3TreePlotter
+    from codonlens.phylogenetics import TemporalAnalyzer
 
     try:
         ETE3TreePlotter._import_ete3()

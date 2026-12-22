@@ -1,42 +1,29 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit ETE3 Phylogenetic Visualization
-
-This module converts ETE3 tree objects into publication-ready Matplotlib
-figures. ETE3 supplies topology parsing, rooting, traversal, pruning, and node
-metadata; Matplotlib supplies stable headless rendering to PNG and vector PDF
-without requiring ETE3's optional Qt graphical stack.
-
-The plotting methods preserve branch lengths, show optional support values,
-use colorblind-safe group encodings, and distinguish deterministic time-tree
-and lineage-through-time outputs from Bayesian chronograms or skyline plots.
-
-Classes:
-    - ETE3TreePlotter: Rectangular ML trees, time-scaled trees, root-to-tip
-      regressions, and lineage-through-time trajectory figures.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Headless Matplotlib rendering of ETE3 phylogenies, root-to-tip clock regressions,
+lineage-through-time curves, and tip-aligned codon-usage trait heatmaps.
 """
-
-from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from .exceptions import OptionalDependencyError
+from codonlens.exceptions import OptionalDependencyError
 
 
 class ETE3TreePlotter:
-    """Render ETE3 phylogenies with consistent publication styling."""
+    """
+    Render ETE3 Newick/tree topologies to 600-DPI raster and Type-42 vector figures
+    without requiring Qt or an X11 display server.
+    """
 
     COLORS = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#7A7A7A", "#D55E00")
     MARKERS = ("o", "s", "^", "D", "P", "X")
     _RC_STYLE: dict[str, Any] = {
         "font.family": "sans-serif",
-        "font.sans-serif": ["Arial", "Helvetica", "DejaVu Sans"],
+        "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
         "font.size": 8,
         "axes.labelsize": 9,
         "axes.titlesize": 10,
@@ -48,20 +35,25 @@ class ETE3TreePlotter:
 
     @staticmethod
     def _matplotlib() -> tuple[Any, Any]:
-        """Import Matplotlib only when a plot is requested."""
+        """
+        Import Matplotlib lazily when figure rendering is requested.
+        """
 
         try:
             import matplotlib as mpl
             import matplotlib.pyplot as plt
         except ImportError as exc:
             raise OptionalDependencyError(
-                "Phylogenetic plotting requires matplotlib; install the 'plot' extra."
+                "Phylogenetic plotting requires matplotlib; install CodonLens[plot]."
             ) from exc
         return plt, mpl
 
     @staticmethod
     def _import_ete3() -> Any:
-        """Import ETE3 Tree with Python >= 3.13 cgi compatibility."""
+        """
+        Import ETE3 Tree with Python >= 3.13 cgi compatibility shim.
+        """
+
         import sys
         import types
 
@@ -71,20 +63,26 @@ class ETE3TreePlotter:
             def _escape(text: str, quote: bool = True) -> str:
                 return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
-            setattr(dummy_cgi, "escape", _escape)  # noqa: B010
+            dummy_cgi.escape = _escape  # type: ignore[attr-defined]
             sys.modules["cgi"] = dummy_cgi
+
         from ete3 import Tree
 
         return Tree
 
     @classmethod
     def _tree(cls, tree: str | Path | Any) -> Any:
-        """Load or copy a tree through ETE3."""
+        """
+        Parse or deep-copy an ETE3 tree instance.
+        """
 
         try:
             Tree = cls._import_ete3()
         except (ImportError, ModuleNotFoundError) as exc:
-            raise OptionalDependencyError("Tree plotting requires ete3; install the 'phylo' extra.") from exc
+            raise OptionalDependencyError(
+                "Tree plotting requires ete3; install CodonLens[phylo]."
+            ) from exc
+
         tree_object: Any = tree
         if hasattr(tree_object, "traverse"):
             return tree_object.copy(method="deepcopy")
@@ -94,17 +92,26 @@ class ETE3TreePlotter:
             return Tree(str(tree), format=1)
 
     @staticmethod
-    def _coordinates(tree: Any, *, time_scaled: bool = False) -> tuple[dict[Any, float], dict[Any, float]]:
-        """Calculate rectangular-tree x/y coordinates for all ETE3 nodes."""
+    def _coordinates(
+        tree: Any,
+        *,
+        time_scaled: bool = False,
+    ) -> tuple[dict[Any, float], dict[Any, float]]:
+        """
+        Compute rectangular phylogram (x, y) coordinates across all internal and leaf nodes.
+        """
 
         leaves = list(tree.iter_leaves())
-        y = {leaf: float(len(leaves) - index - 1) for index, leaf in enumerate(leaves)}
+        y = {leaf: float(len(leaves) - idx - 1) for idx, leaf in enumerate(leaves)}
         for node in tree.traverse("postorder"):
             if not node.is_leaf():
                 y[node] = sum(y[child] for child in node.children) / len(node.children)
+
         if time_scaled:
             if any(not hasattr(node, "calendar_date") for node in tree.traverse()):
-                raise ValueError("Every tree node must contain calendar_date for time-tree plotting.")
+                raise ValueError(
+                    "Every tree node must contain calendar_date for time-tree plotting."
+                )
             x = {node: float(node.calendar_date) for node in tree.traverse()}
         else:
             x = {node: float(tree.get_distance(node)) for node in tree.traverse()}
@@ -112,7 +119,9 @@ class ETE3TreePlotter:
 
     @staticmethod
     def _clean_axis(axis: Any) -> None:
-        """Apply an open, outward-spine publication style."""
+        """
+        Despine top and right axes and offset remaining spines outward.
+        """
 
         axis.spines["top"].set_visible(False)
         axis.spines["right"].set_visible(False)
@@ -133,19 +142,24 @@ class ETE3TreePlotter:
         tip_font_size: float = 7.0,
         support_font_size: float = 6.5,
     ) -> Any:
-        """Plot a branch-length or calendar-time rectangular phylogeny.
+        """
+        Render a rectangular divergence or calendar-time phylogeny with group-colored tips.
 
-        Parameters:
-            tree: Newick path/string or ETE3 tree.
-            groups: Optional mapping from leaf name to genotype/group.
-            show_support: Label internal support at or above ``minimum_support``.
-            time_scaled: Use each node's ``calendar_date`` feature for x.
-            label_tips: Show leaf names; disable for dense overview trees.
-            align_tip_labels: Place names in one right-hand column connected
-                to their terminal nodes by dotted leader lines.
-            tip_font_size: Tip-label size in points. The default remains
-                legible when a dense tree is reproduced at journal width.
-            support_font_size: Internal branch-support label size in points.
+        Args:
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            groups (Mapping[str, str] | None): Group label per tip, used to color tip markers. None draws all
+                tips uniformly.
+            title (str): Figure title. Defaults to 'Maximum-likelihood phylogeny'.
+            show_support (bool): Whether to annotate internal nodes with support values. Defaults to True.
+            minimum_support (float): Support value below which annotations are suppressed. Defaults to 70.0.
+            time_scaled (bool): Whether the x axis is calendar time rather than divergence. Defaults to False.
+            label_tips (bool): Whether to draw tip labels. Defaults to True.
+            align_tip_labels (bool): Whether to right-align tip labels in a single column. Defaults to True.
+            tip_font_size (float): Font size for tip labels. Defaults to 7.0.
+            support_font_size (float): Font size for support annotations. Defaults to 6.5.
+
+        Returns:
+            Figure: Matplotlib figure holding the rendered phylogeny.
         """
 
         loaded = self._tree(tree)
@@ -154,6 +168,7 @@ class ETE3TreePlotter:
         plt, mpl = self._matplotlib()
         if tip_font_size <= 0 or support_font_size <= 0:
             raise ValueError("Tree label font sizes must be positive.")
+
         height = max(4.5, min(14.0, len(loaded) * (0.16 if label_tips else 0.08)))
         with mpl.rc_context(self._RC_STYLE):
             figure, axis = plt.subplots(figsize=(9.2, height), constrained_layout=True)
@@ -161,19 +176,36 @@ class ETE3TreePlotter:
             x_span = max(x.values()) - min(x.values())
             label_x = max(x.values()) + max(x_span * 0.025, 1e-6)
             known_groups = (
-                sorted({groups.get(leaf.name, "Unknown") for leaf in loaded.iter_leaves()}) if groups else []
+                sorted({groups.get(leaf.name, "Unknown") for leaf in loaded.iter_leaves()})
+                if groups
+                else []
             )
-            palette = {group: self.COLORS[index % len(self.COLORS)] for index, group in enumerate(known_groups)}
+            palette = {
+                grp: self.COLORS[idx % len(self.COLORS)] for idx, grp in enumerate(known_groups)
+            }
+
             for node in loaded.traverse("preorder"):
                 if node.is_leaf():
                     continue
                 child_y = [y[child] for child in node.children]
-                axis.plot([x[node], x[node]], [min(child_y), max(child_y)], color="#4D4D4D", linewidth=0.65)
+                axis.plot(
+                    [x[node], x[node]],
+                    [min(child_y), max(child_y)],
+                    color="#4D4D4D",
+                    linewidth=0.65,
+                )
                 for child in node.children:
-                    axis.plot([x[node], x[child]], [y[child], y[child]], color="#4D4D4D", linewidth=0.65)
+                    axis.plot(
+                        [x[node], x[child]],
+                        [y[child], y[child]],
+                        color="#4D4D4D",
+                        linewidth=0.65,
+                    )
                 support = float(getattr(node, "support", 0.0))
-                support_percent = support * 100 if 0 < support <= 1 else support
-                visible_branch = not node.is_root() and abs(x[node] - x[node.up]) >= max(x_span * 0.008, 1e-12)
+                support_percent = support * 100.0 if 0 < support <= 1 else support
+                visible_branch = not node.is_root() and abs(x[node] - x[node.up]) >= max(
+                    x_span * 0.008, 1e-12
+                )
                 if show_support and support_percent >= minimum_support and visible_branch:
                     axis.annotate(
                         f"{support_percent:.0f}",
@@ -183,12 +215,26 @@ class ETE3TreePlotter:
                         ha="right",
                         va="bottom",
                         fontsize=support_font_size,
-                        bbox={"boxstyle": "round,pad=0.08", "facecolor": "white", "edgecolor": "none", "alpha": 0.75},
+                        bbox={
+                            "boxstyle": "round,pad=0.08",
+                            "facecolor": "white",
+                            "edgecolor": "none",
+                            "alpha": 0.75,
+                        },
                     )
+
             for leaf in loaded.iter_leaves():
                 group = groups.get(leaf.name, "Unknown") if groups else "Samples"
                 color = palette.get(group, self.COLORS[0])
-                axis.scatter(x[leaf], y[leaf], s=12, color=color, edgecolor="white", linewidth=0.25, zorder=3)
+                axis.scatter(
+                    x[leaf],
+                    y[leaf],
+                    s=12,
+                    color=color,
+                    edgecolor="white",
+                    linewidth=0.25,
+                    zorder=3,
+                )
                 if label_tips:
                     text_x = label_x if align_tip_labels else x[leaf]
                     if align_tip_labels:
@@ -209,10 +255,19 @@ class ETE3TreePlotter:
                         fontsize=tip_font_size,
                         color=color,
                     )
+
             if groups:
                 handles = [
-                    axis.scatter([], [], s=18, color=palette[group], label=group, edgecolor="white", linewidth=0.3)
-                    for group in known_groups
+                    axis.scatter(
+                        [],
+                        [],
+                        s=18,
+                        color=palette[grp],
+                        label=grp,
+                        edgecolor="white",
+                        linewidth=0.3,
+                    )
+                    for grp in known_groups
                 ]
                 axis.legend(
                     handles=handles,
@@ -227,6 +282,7 @@ class ETE3TreePlotter:
                     fontsize=8,
                     title_fontsize=8,
                 )
+
             axis.set_yticks([])
             axis.set_xlabel("Calendar year" if time_scaled else "Substitutions per site")
             axis.set_title(title, fontweight="bold", pad=50 if groups else 10)
@@ -241,31 +297,52 @@ class ETE3TreePlotter:
         groups: Mapping[str, str] | None = None,
         title: str = "Root-to-tip temporal signal",
     ) -> Any:
-        """Plot root-to-tip regression with sample identities and group encoding."""
+        """
+        Plot root-to-tip genetic divergence against sampling year with strict-clock fit.
+
+        Args:
+            analysis (Any): Fitted temporal signal result supplying tip coordinates and the clock fit.
+            groups (Mapping[str, str] | None): Group label per tip, used to color points. None draws all points
+                uniformly.
+            title (str): Figure title. Defaults to 'Root-to-tip temporal signal'.
+
+        Returns:
+            Figure: Matplotlib figure holding the root-to-tip regression plot.
+        """
 
         plt, mpl = self._matplotlib()
         with mpl.rc_context(self._RC_STYLE):
             figure, axis = plt.subplots(figsize=(5.2, 3.8), constrained_layout=True)
             names = sorted(analysis.sample_dates, key=lambda key: analysis.sample_dates[key])
-            known_groups = sorted({groups.get(name, "Unknown") for name in names}) if groups else ["Samples"]
-            palette = {group: self.COLORS[index % len(self.COLORS)] for index, group in enumerate(known_groups)}
-            for index, group in enumerate(known_groups):
-                selected = [name for name in names if (groups.get(name, "Unknown") if groups else "Samples") == group]
+            known_groups = (
+                sorted({groups.get(name, "Unknown") for name in names}) if groups else ["Samples"]
+            )
+            palette = {
+                grp: self.COLORS[idx % len(self.COLORS)] for idx, grp in enumerate(known_groups)
+            }
+
+            for idx, grp in enumerate(known_groups):
+                selected = [
+                    name
+                    for name in names
+                    if (groups.get(name, "Unknown") if groups else "Samples") == grp
+                ]
                 axis.scatter(
                     [analysis.sample_dates[name] for name in selected],
                     [analysis.root_to_tip[name] for name in selected],
-                    color=palette[group],
-                    marker=self.MARKERS[index % len(self.MARKERS)],
+                    color=palette[grp],
+                    marker=self.MARKERS[idx % len(self.MARKERS)],
                     s=26,
                     alpha=0.78,
                     edgecolor="white",
                     linewidth=0.35,
-                    label=f"{group} (n={len(selected)})",
+                    label=f"{grp} (n={len(selected)})",
                 )
+
             limits = [min(analysis.sample_dates.values()), max(analysis.sample_dates.values())]
             axis.plot(
                 limits,
-                [analysis.intercept + analysis.rate * value for value in limits],
+                [analysis.intercept + analysis.rate * val for val in limits],
                 color="#222222",
                 linestyle="--",
                 linewidth=1.0,
@@ -292,15 +369,22 @@ class ETE3TreePlotter:
         title: str = "Lineage-through-time trajectories",
         normalize: bool = True,
     ) -> Any:
-        """Plot deterministic dated-tree lineage trajectories.
+        """
+        Plot active branch counts over calendar time for one or more dated trees.
 
-        This figure is an exploratory demographic proxy. It does not estimate
-        effective population size and its lines are not Bayesian posterior
-        medians or highest-posterior-density intervals.
+        Args:
+            trajectories (Mapping[str, Mapping[str, Sequence[float]]]): Lineage-through-time grids keyed by tree
+                name.
+            title (str): Figure title. Defaults to 'Lineage-through-time trajectories'.
+            normalize (bool): Whether to scale each trajectory to its own maximum. Defaults to True.
+
+        Returns:
+            Figure: Matplotlib figure holding the lineage-through-time curves.
         """
 
         if not trajectories:
             raise ValueError("At least one trajectory is required.")
+
         validated: list[tuple[str, list[float], list[float]]] = []
         for label, values in trajectories.items():
             times = list(values["time"])
@@ -308,17 +392,18 @@ class ETE3TreePlotter:
             if len(times) != len(lineages) or len(times) < 2:
                 raise ValueError(f"Trajectory {label!r} has invalid time/lineage arrays.")
             validated.append((label, times, lineages))
+
         plt, mpl = self._matplotlib()
         with mpl.rc_context(self._RC_STYLE):
             figure, axis = plt.subplots(figsize=(7.2, 4.0), constrained_layout=True)
-            for index, (label, times, lineages) in enumerate(validated):
+            for idx, (label, times, lineages) in enumerate(validated):
                 denominator = max(lineages) if normalize else 1.0
-                plotted = [value / denominator if denominator else 0.0 for value in lineages]
+                plotted = [val / denominator if denominator else 0.0 for val in lineages]
                 axis.plot(
                     times,
                     plotted,
-                    color=self.COLORS[index % len(self.COLORS)],
-                    linestyle=("-", "--", "-.", ":")[index % 4],
+                    color=self.COLORS[idx % len(self.COLORS)],
+                    linestyle=("-", "--", "-.", ":")[idx % 4],
                     linewidth=1.4,
                     label=label,
                 )
@@ -346,14 +431,32 @@ class ETE3TreePlotter:
         standardize: bool = True,
         title: str = "Phylogeny and codon-usage trait matrix",
     ) -> Any:
-        """Plot a rectangular phylogeny aligned tip-by-tip with a codon-usage trait heatmap."""
+        """
+        Render a rectangular phylogeny aligned row-by-row with a standardized or raw
+        codon-usage trait heatmap.
+
+        Args:
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            results (Sequence[Any]): Analysis results supplying the trait values, matched to tips by identifier.
+            metrics (Sequence[str]): Metric names drawn as heatmap columns.
+            groups (Mapping[str, str] | None): Group label per tip, used to color tip markers. None draws all
+                tips uniformly.
+            time_scaled (bool): Whether the tree x axis is calendar time rather than divergence. Defaults to
+                False.
+            standardize (bool): Whether to z-score each metric column before drawing. Defaults to True.
+            title (str): Figure title. Defaults to 'Phylogeny and codon-usage trait matrix'.
+
+        Returns:
+            Figure: Matplotlib figure holding the tree aligned row-by-row with the trait heatmap.
+        """
 
         if not metrics:
             raise ValueError("At least one metric is required for tree_with_heatmap.")
         loaded = self._tree(tree)
         if len(loaded) < 2:
             raise ValueError("A plotted phylogeny must contain at least two leaves.")
-        result_by_id = {str(result.identifier): result for result in results}
+
+        result_by_id = {str(res.identifier): res for res in results}
         leaves = list(loaded.iter_leaves())
         matched_count = sum(1 for leaf in leaves if leaf.name in result_by_id)
         if matched_count < 2:
@@ -364,7 +467,7 @@ class ETE3TreePlotter:
             import numpy as np
         except ImportError as exc:
             raise OptionalDependencyError(
-                "Phylogenetic trait heatmaps require numpy; install the 'phylo' extra."
+                "Phylogenetic trait heatmaps require numpy; install CodonLens[phylo]."
             ) from exc
 
         metric_labels = {
@@ -385,6 +488,7 @@ class ETE3TreePlotter:
         n_leaves = len(leaves)
         ordered_leaves_by_y = list(reversed(leaves))
         raw_matrix = np.full((n_leaves, len(metrics)), np.nan, dtype=float)
+
         for row_idx, leaf in enumerate(ordered_leaves_by_y):
             res = result_by_id.get(leaf.name)
             if res is None:
@@ -421,6 +525,7 @@ class ETE3TreePlotter:
 
         height = max(4.4, min(14.0, n_leaves * 0.24 + 1.6))
         width = max(8.8, 6.2 + 0.58 * len(metrics))
+
         with mpl.rc_context(self._RC_STYLE):
             figure = plt.figure(figsize=(width, height), constrained_layout=True)
             grid = figure.add_gridspec(
@@ -435,21 +540,43 @@ class ETE3TreePlotter:
             x_min, x_max = min(x.values()), max(x.values())
             x_span = max(x_max - x_min, 1e-6)
             label_x = x_max + 0.025 * x_span
-            known_groups = sorted({groups.get(leaf.name, "Unknown") for leaf in leaves}) if groups else []
-            palette = {grp: self.COLORS[idx % len(self.COLORS)] for idx, grp in enumerate(known_groups)}
+            known_groups = (
+                sorted({groups.get(leaf.name, "Unknown") for leaf in leaves}) if groups else []
+            )
+            palette = {
+                grp: self.COLORS[idx % len(self.COLORS)] for idx, grp in enumerate(known_groups)
+            }
 
             for node in loaded.traverse("preorder"):
                 if node.is_leaf():
                     continue
                 child_y = [y[child] for child in node.children]
-                ax_tree.plot([x[node], x[node]], [min(child_y), max(child_y)], color="#4D4D4D", linewidth=0.65)
+                ax_tree.plot(
+                    [x[node], x[node]],
+                    [min(child_y), max(child_y)],
+                    color="#4D4D4D",
+                    linewidth=0.65,
+                )
                 for child in node.children:
-                    ax_tree.plot([x[node], x[child]], [y[child], y[child]], color="#4D4D4D", linewidth=0.65)
+                    ax_tree.plot(
+                        [x[node], x[child]],
+                        [y[child], y[child]],
+                        color="#4D4D4D",
+                        linewidth=0.65,
+                    )
 
             for leaf in leaves:
                 group = groups.get(leaf.name, "Unknown") if groups else "Samples"
                 color = palette.get(group, self.COLORS[0])
-                ax_tree.scatter(x[leaf], y[leaf], s=14, color=color, edgecolor="white", linewidth=0.25, zorder=3)
+                ax_tree.scatter(
+                    x[leaf],
+                    y[leaf],
+                    s=14,
+                    color=color,
+                    edgecolor="white",
+                    linewidth=0.25,
+                    zorder=3,
+                )
                 ax_tree.plot(
                     [x[leaf], label_x],
                     [y[leaf], y[leaf]],
@@ -479,7 +606,13 @@ class ETE3TreePlotter:
             if groups:
                 handles = [
                     ax_tree.scatter(
-                        [], [], s=18, color=palette[grp], label=grp, edgecolor="white", linewidth=0.3
+                        [],
+                        [],
+                        s=18,
+                        color=palette[grp],
+                        label=grp,
+                        edgecolor="white",
+                        linewidth=0.3,
                     )
                     for grp in known_groups
                 ]
@@ -556,7 +689,17 @@ class ETE3TreePlotter:
 
     @staticmethod
     def save(figure: Any, destination: str | Path, *, dpi: int = 600) -> Path:
-        """Save a figure with a transparent vector or high-resolution raster backend."""
+        """
+        Save a rendered phylogeny figure to PNG, PDF, SVG, or TIFF at 600 DPI.
+
+        Args:
+            figure (Any): Rendered Matplotlib figure to write.
+            destination (str | Path): Destination file path; the extension selects PNG, PDF, SVG, or TIFF.
+            dpi (int): Raster resolution in dots per inch. Defaults to 600.
+
+        Returns:
+            Path: Path to the file that was written.
+        """
 
         _, mpl = ETE3TreePlotter._matplotlib()
         output = Path(destination)

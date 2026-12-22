@@ -1,4 +1,4 @@
-name: codonkit
+name: codonlens
 channels:
   - conda-forge
   - bioconda

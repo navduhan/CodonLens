@@ -1,23 +1,12 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Reference-Data Management
+Codon usage reference profile construction, importers, and JSON serialization.
 
-This module creates, validates, loads, saves, versions, and catalogs codon
-reference profiles. A reference may be derived from validated CDS records or
-loaded from a JSON/CSV/TSV table. The package intentionally labels its bundled
-uniform profile as synthetic; organism-specific biological profiles must carry
-source and version metadata supplied by the user or distributor.
-
-Classes:
-    - ReferenceProfile: Named codon counts with provenance metadata.
-    - ReferenceManager: Registry and persistence interface for profiles.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Supports building versioned codon count profiles directly from validated CDS collections,
+Kazusa codon-usage tables, CoCoPUTs genome/tissue TSV files, and two-column CSV/TSV tables.
 """
-
-from __future__ import annotations
 
 import csv
 import hashlib
@@ -27,19 +16,21 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .exceptions import ReferenceDataError
-from .genetic_code import GeneticCode
-from .models import SequenceRecord, ValidationConfig
-from .validation import SequenceValidator
+from codonlens.exceptions import ReferenceDataError
+from codonlens.genetic_code import GeneticCode
+from codonlens.models import SequenceRecord, ValidationConfig
+from codonlens.validation import SequenceValidator
 
 _KAZUSA_ENTRY_RE = re.compile(
     r"\b([ACGTUacgtu]{3})\s+([0-9]+(?:\.[0-9]+)?)(?:\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*\))?"
 )
 
 
-@dataclass(slots=True)
+@dataclass
 class ReferenceProfile:
-    """Represent versioned codon counts and their scientific provenance."""
+    """
+    Versioned sense-codon count table paired with genetic-code and provenance metadata.
+    """
 
     name: str
     counts: dict[str, float]
@@ -49,47 +40,68 @@ class ReferenceProfile:
     description: str = ""
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    def to_dict(self) -> dict[str, Any]:
-        """Return profile content in JSON-compatible form."""
+    def to_dict(self):
+        """
+        Convert profile fields to a JSON-serializable dictionary.
+
+        Returns:
+            dict[str, Any]: Profile name, genetic code, version, source, and codon counts in a JSON-serializable
+                mapping.
+        """
 
         return asdict(self)
 
 
 class ReferenceManager:
-    """Manage named codon profiles and reproducible reference persistence."""
+    """
+    In-memory registry and file importer/exporter for codon usage ReferenceProfile objects.
+    """
 
-    def __init__(self) -> None:
-        """Initialize a registry containing an explicitly synthetic baseline."""
+    def __init__(self):
+        """
+        Initialize the registry with the synthetic 'uniform_standard' equal-count baseline.
+        """
 
         code = GeneticCode.from_ncbi(1)
         self._profiles: dict[str, ReferenceProfile] = {
             "uniform_standard": ReferenceProfile(
                 name="uniform_standard",
-                counts={codon: 1.0 for codon, amino_acid in code.forward_table.items() if amino_acid != "*"},
-                source="CodonKit synthetic baseline",
-                description="Non-biological equal-count profile for testing and normalization.",
+                counts={codon: 1.0 for codon, aa in code.forward_table.items() if aa != "*"},
+                source="CodonLens synthetic baseline",
+                description="Equal-count non-biological sense-codon baseline for testing and normalization.",
                 metadata={"biological": False},
             )
         }
 
     def register(self, profile: ReferenceProfile, *, replace: bool = False) -> None:
-        """Validate and register a profile under its unique name."""
+        """
+        Validate sense-codon counts and register a ReferenceProfile by name.
+
+        Args:
+            profile (ReferenceProfile): Profile instance to validate and store.
+            replace (bool): Overwrite an existing profile registered under the same name.
+        """
 
         if profile.name in self._profiles and not replace:
             existing = self._profiles[profile.name]
             if existing.to_dict() == profile.to_dict():
                 return
             raise ReferenceDataError(f"Reference profile already exists: {profile.name}")
+
         code = GeneticCode.from_ncbi(profile.genetic_code)
-        sense = {codon for codon, amino_acid in code.forward_table.items() if amino_acid != "*"}
+        sense = {codon for codon, aa in code.forward_table.items() if aa != "*"}
         invalid = set(profile.counts) - set(code.forward_table)
         if invalid:
-            raise ReferenceDataError(f"Reference contains unsupported codons: {', '.join(sorted(invalid))}")
-        if any(float(value) < 0 for value in profile.counts.values()):
+            raise ReferenceDataError(
+                f"Reference contains unsupported codons: {', '.join(sorted(invalid))}"
+            )
+        if any(float(val) < 0 for val in profile.counts.values()):
             raise ReferenceDataError("Reference counts must be non-negative.")
+
         profile.counts = {codon: float(profile.counts.get(codon, 0.0)) for codon in sorted(sense)}
         if not sum(profile.counts.values()):
             raise ReferenceDataError("Reference contains no positive sense-codon counts.")
+
         self._profiles[profile.name] = profile
 
     def from_sequences(
@@ -101,22 +113,39 @@ class ReferenceManager:
         version: str = "1",
         source: str = "user CDS set",
     ) -> ReferenceProfile:
-        """Build a reference by pooling strictly validated coding sequences."""
+        """
+        Construct a ReferenceProfile by pooling codon counts across validated CDS records.
+
+        Args:
+            name (str): Unique identifier for the resulting profile.
+            records (list[SequenceRecord]): Coding sequences used to tally sense codons.
+            genetic_code (int): NCBI translation table ID.
+            version (str): Version label recorded in profile metadata.
+            source (str): Provenance string describing the CDS source.
+
+        Returns:
+            ReferenceProfile: Registered codon-count reference profile.
+        """
 
         if not records:
-            raise ReferenceDataError("At least one coding sequence is required to build a reference profile.")
+            raise ReferenceDataError(
+                "At least one coding sequence is required to build a reference profile."
+            )
+
         validator = SequenceValidator(ValidationConfig(genetic_code=genetic_code))
         code = validator.genetic_code
-        counts = {codon: 0.0 for codon, amino_acid in code.forward_table.items() if amino_acid != "*"}
-        checksums: list[str] = []
+        counts = {codon: 0.0 for codon, aa in code.forward_table.items() if aa != "*"}
+        checksums = []
+
         for record in records:
             report = validator.validate(record, raise_on_error=True)
             framed = report.normalized_sequence[validator.config.reading_frame :]
-            for index in range(0, len(framed) - 2, 3):
-                codon = framed[index : index + 3]
+            for idx in range(0, len(framed) - 2, 3):
+                codon = framed[idx : idx + 3]
                 if codon in counts:
-                    counts[codon] += 1
+                    counts[codon] += 1.0
             checksums.append(hashlib.sha256(report.normalized_sequence.encode()).hexdigest())
+
         profile = ReferenceProfile(
             name,
             counts,
@@ -129,7 +158,18 @@ class ReferenceManager:
         return profile
 
     def get(self, name: str) -> ReferenceProfile:
-        """Return a registered profile or raise a domain-specific error."""
+        """
+        Retrieve a registered ReferenceProfile by name.
+
+        Args:
+            name (str): Name under which the profile was registered.
+
+        Returns:
+            ReferenceProfile: The registered reference profile.
+
+        Raises:
+            ReferenceDataError: If no profile is registered under that name.
+        """
 
         try:
             return self._profiles[name]
@@ -137,28 +177,54 @@ class ReferenceManager:
             raise ReferenceDataError(f"Unknown reference profile: {name}") from exc
 
     def list(self) -> list[dict[str, Any]]:
-        """Return catalog metadata without duplicating full count tables."""
+        """
+        Return summary metadata for all currently registered reference profiles.
+
+        Returns:
+            list[dict[str, Any]]: Summary metadata for every registered profile, one mapping per profile.
+        """
 
         return [
             {
-                "name": profile.name,
-                "version": profile.version,
-                "source": profile.source,
-                "genetic_code": profile.genetic_code,
-                "description": profile.description,
+                "name": prof.name,
+                "version": prof.version,
+                "source": prof.source,
+                "genetic_code": prof.genetic_code,
+                "description": prof.description,
             }
-            for profile in self._profiles.values()
+            for prof in self._profiles.values()
         ]
 
     def save(self, name: str, path: str | Path) -> Path:
-        """Serialize a registered profile to deterministic JSON."""
+        """
+        Write a registered ReferenceProfile to a formatted JSON file.
+
+        Args:
+            name (str): Name of the registered profile to write.
+            path (str | Path): Destination JSON file path.
+
+        Returns:
+            Path: Path to the file that was written.
+        """
 
         destination = Path(path)
-        destination.write_text(json.dumps(self.get(name).to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        destination.write_text(
+            json.dumps(self.get(name).to_dict(), indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
         return destination
 
     def load(self, path: str | Path, *, replace: bool = False) -> ReferenceProfile:
-        """Load JSON or two-column CSV/TSV reference data and register it."""
+        """
+        Load a ReferenceProfile from JSON or a two-column codon CSV/TSV file and register it.
+
+        Args:
+            path (str | Path): Path to a profile JSON file or a two-column codon count CSV/TSV.
+            replace (bool): Whether to overwrite an existing profile of the same name. Defaults to False.
+
+        Returns:
+            ReferenceProfile: The profile that was loaded and registered.
+        """
 
         source_path = Path(path)
         if source_path.suffix.lower() == ".json":
@@ -169,9 +235,11 @@ class ReferenceManager:
             with source_path.open(encoding="utf-8", newline="") as handle:
                 rows = list(csv.DictReader(handle, delimiter=delimiter))
             counts = {
-                row["codon"].upper().replace("U", "T"): float(row.get("count", row.get("frequency", 0))) for row in rows
+                row["codon"].upper().replace("U", "T"): float(row.get("count", row.get("frequency", 0)))
+                for row in rows
             }
             profile = ReferenceProfile(source_path.stem, counts, source=str(source_path))
+
         self.register(profile, replace=replace)
         return profile
 
@@ -184,14 +252,30 @@ class ReferenceManager:
         version: str = "1",
         source: str = "Kazusa Codon Usage Database",
     ) -> ReferenceProfile:
-        """Parse a Kazusa codon-usage table (text or file path) and register it."""
+        """
+        Import a Kazusa codon-usage table (from raw text or file path) and register it.
+
+        Args:
+            name (str): Name under which to register the imported profile.
+            source_text_or_path (str | Path): Raw Kazusa table text, or a path to a file holding it.
+            genetic_code (int): NCBI translation table identifier. Defaults to 1.
+            version (str): Version string recorded on the profile. Defaults to '1'.
+            source (str): Provenance string recorded on the profile. Defaults to 'Kazusa Codon Usage Database'.
+
+        Returns:
+            ReferenceProfile: The imported and registered reference profile.
+        """
 
         if isinstance(source_text_or_path, Path):
             text = source_text_or_path.read_text(encoding="utf-8")
         else:
             candidate = Path(source_text_or_path)
             try:
-                is_file = "\n" not in source_text_or_path and len(source_text_or_path) < 1024 and candidate.is_file()
+                is_file = (
+                    "\n" not in source_text_or_path
+                    and len(source_text_or_path) < 1024
+                    and candidate.is_file()
+                )
             except OSError:
                 is_file = False
             text = candidate.read_text(encoding="utf-8") if is_file else source_text_or_path
@@ -237,13 +321,27 @@ class ReferenceManager:
         version: str = "1",
         source: str = "CoCoPUTs",
     ) -> ReferenceProfile:
-        """Parse a CoCoPUTs TSV/CSV codon-count table and register a profile."""
+        """
+        Import a CoCoPUTs TSV or CSV codon-count table, optionally filtered by species or TaxID.
+
+        Args:
+            name (str): Name under which to register the imported profile.
+            path (str | Path): Path to the CoCoPUTs TSV or CSV codon count table.
+            species (str | None): Species name or TaxID used to select a single row. None uses the whole table.
+            genetic_code (int): NCBI translation table identifier. Defaults to 1.
+            version (str): Version string recorded on the profile. Defaults to '1'.
+            source (str): Provenance string recorded on the profile. Defaults to 'CoCoPUTs'.
+
+        Returns:
+            ReferenceProfile: The imported and registered reference profile.
+        """
 
         source_path = Path(path)
         raw_text = source_path.read_text(encoding="utf-8")
         lines = [line for line in raw_text.splitlines() if line.strip()]
         if not lines:
             raise ReferenceDataError(f"CoCoPUTs file is empty: {source_path}")
+
         if source_path.suffix.lower() == ".csv":
             delimiter = ","
         elif "\t" in lines[0]:
@@ -274,6 +372,8 @@ class ReferenceManager:
         if not rows:
             raise ReferenceDataError(f"CoCoPUTs table contains no data rows: {source_path}")
 
+        # Apply optional species / organism / TaxID row filter
+
         if species is not None:
             lower_map = {col.strip().lower(): col for col in fieldnames}
             species_col = (
@@ -284,7 +384,9 @@ class ReferenceManager:
                 or lower_map.get("taxid")
             )
             if species_col is None:
-                raise ReferenceDataError("CoCoPUTs table lacks a Species/Organism/Taxid column for filtering.")
+                raise ReferenceDataError(
+                    "CoCoPUTs table lacks a Species/Organism/Taxid column for filtering."
+                )
             target = species.strip().lower()
             selected = [row for row in rows if (row.get(species_col) or "").strip().lower() == target]
             if not selected:
@@ -299,7 +401,9 @@ class ReferenceManager:
                 try:
                     val = float(raw_val) if raw_val else 0.0
                 except ValueError as exc:
-                    raise ReferenceDataError(f"Non-numeric CoCoPUTs value {raw_val!r} for codon {codon}.") from exc
+                    raise ReferenceDataError(
+                        f"Non-numeric CoCoPUTs value {raw_val!r} for codon {codon}."
+                    ) from exc
                 if val < 0.0:
                     raise ReferenceDataError(f"Negative CoCoPUTs count {val} for codon {codon}.")
                 counts[codon] += val

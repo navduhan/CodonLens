@@ -1,3 +1,6 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Tests for reference persistence, reports, and command-line entry points."""
 
 from __future__ import annotations
@@ -7,17 +10,17 @@ from pathlib import Path
 
 import pytest
 
-from codonkit import CodonAnalyzer, SequenceRecord
-from codonkit.analyzer import AnalysisConfig
-from codonkit.cli import build_parser, main
-from codonkit.exceptions import ReferenceDataError
-from codonkit.models import ValidationConfig
-from codonkit.optimizer import CodonOptimizer, OptimizationConfig
-from codonkit.phylo_visualization import ETE3TreePlotter
-from codonkit.phylogenetics import PhylogeneticAnalyzer, PhylogenyResult, TemporalAnalyzer
-from codonkit.references import ReferenceManager, ReferenceProfile
-from codonkit.reporting import ReportGenerator
-from codonkit.visualization import PublicationPlotManager
+from codonlens import CodonAnalyzer, SequenceRecord
+from codonlens.analyzer import AnalysisConfig
+from codonlens.cli import build_parser, main
+from codonlens.exceptions import ReferenceDataError
+from codonlens.models import ValidationConfig
+from codonlens.optimizer import CodonOptimizer, OptimizationConfig
+from codonlens.phylo_visualization import ETE3TreePlotter
+from codonlens.phylogenetics import PhylogeneticAnalyzer, PhylogenyResult, TemporalAnalyzer
+from codonlens.references import ReferenceManager, ReferenceProfile
+from codonlens.reporting import ReportGenerator
+from codonlens.visualization import PublicationPlotManager
 
 
 def test_reference_round_trip_and_catalog(tmp_path: Path) -> None:
@@ -93,7 +96,7 @@ def test_reports_create_nested_directories_and_all_formats(tmp_path: Path) -> No
     assert "identifier" in csv_path.read_text(encoding="utf-8").splitlines()[0]
     assert "\t" in tsv_path.read_text(encoding="utf-8").splitlines()[0]
     html_text = html_path.read_text(encoding="utf-8")
-    assert "CodonKit analysis report" in html_text
+    assert "CodonLens analysis report" in html_text
     assert "host.human.cai" in html_text
 
     pytest.importorskip("pandas")
@@ -295,7 +298,7 @@ def test_cli_optimize_and_reference_subcommands(tmp_path: Path, capsys: pytest.C
 def test_cli_phylogeny_temporal_permutations_and_strata(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """CLI phylogeny --temporal should wire --permutations, --strata-key, and --seed without external binaries."""
+    """CLI phylogeny --temporal wires --permutations, --strata-key, and --seed."""
 
     try:
         TemporalAnalyzer._import_ete3()
@@ -384,31 +387,29 @@ def test_cli_phylogeny_temporal_permutations_and_strata(
 def test_module_entrypoint_and_public_exports(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Running python -m codonkit --version and importing top-level symbols must work cleanly."""
+    """Running python -m codonlens --version and importing top-level symbols must work cleanly."""
 
     import runpy
     import sys
 
-    import codonkit
+    import codonlens
 
-    for symbol in codonkit.__all__:
-        assert hasattr(codonkit, symbol)
-    assert codonkit.__version__ == "1.0.0"
+    for symbol in codonlens.__all__:
+        assert hasattr(codonlens, symbol)
+    assert codonlens.__version__ == "1.0.0"
 
-    monkeypatch.setattr(sys, "argv", ["codonkit", "--version"])
+    monkeypatch.setattr(sys, "argv", ["codonlens", "--version"])
     with pytest.raises(SystemExit) as exc_info:
-        runpy.run_module("codonkit", run_name="__main__")
+        runpy.run_module("codonlens", run_name="__main__")
     assert exc_info.value.code == 0
-    assert "CodonKit 1.0.0" in capsys.readouterr().out
+    assert "CodonLens 1.0.0" in capsys.readouterr().out
 
 
-def test_cli_analyze_gff_threads_and_optimal_volcano(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_analyze_gff_threads_and_optimal_volcano(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """CLI analyze should wire --gff, --threads, and optimal_codon_volcano when >=8 sequences exist."""
 
-    from codonkit.comparative import ComparativeAnalyzer
-    from codonkit.parsers import SequenceParser
+    from codonlens.comparative import ComparativeAnalyzer
+    from codonlens.parsers import SequenceParser
 
     pytest.importorskip("matplotlib")
     pytest.importorskip("scipy")
@@ -496,9 +497,7 @@ def test_cli_analyze_gff_threads_and_optimal_volcano(
     assert (out_dir / "optimal_codon_volcano.png").exists()
 
 
-def test_cli_optimize_plots_harmonize_and_presets(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_optimize_plots_harmonize_and_presets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """CLI optimize should support --plots, --preset, --penalize-5prime-structure, and --direction harmonize."""
 
     pytest.importorskip("matplotlib")
@@ -523,7 +522,9 @@ def test_cli_optimize_plots_harmonize_and_presets(
     if not hasattr(OptimizationConfig, "from_preset"):
 
         @classmethod  # type: ignore[misc]
-        def _fake_from_preset(cls: type[OptimizationConfig], preset: str, **kwargs: object) -> OptimizationConfig:
+        def _fake_from_preset(
+            cls: type[OptimizationConfig], preset: str, **kwargs: object
+        ) -> OptimizationConfig:
             preset_calls.append(preset)
             return OptimizationConfig(
                 candidates=int(kwargs.get("candidates", 2)),  # type: ignore[call-overload]
@@ -562,17 +563,16 @@ def test_cli_optimize_plots_harmonize_and_presets(
     assert (opt_out / "optimization_summary.pdf").exists()
 
 
-def test_cli_reference_formats_and_trna_weights(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_reference_formats_and_trna_weights(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """CLI reference build (--input-format kazusa/cocoputs) and trna-weights must write JSON outputs."""
 
-    from codonkit.genetic_code import GeneticCode
-    from codonkit.metrics.adaptation import AdaptationMetrics
+    from codonlens.genetic_code import GeneticCode
+    from codonlens.metrics.adaptation import AdaptationMetrics
 
     kazusa_file = tmp_path / "kazusa.txt"
     kazusa_file.write_text(
-        "UUU 17.6( 100) UUC 20.3( 120) AUG 22.0( 110) GCU 18.4( 140) GCC 27.7( 210) AAG 31.9( 240) UAA 1.0( 10)\n",
+        "UUU 17.6( 100) UUC 20.3( 120) AUG 22.0( 110) "
+        "GCU 18.4( 140) GCC 27.7( 210) AAG 31.9( 240) UAA 1.0( 10)\n",
         encoding="utf-8",
     )
     code = GeneticCode.from_ncbi(1)
@@ -698,9 +698,7 @@ def test_cli_reference_formats_and_trna_weights(
     assert "GCT" in weights_payload
 
 
-def test_cli_phylogeny_align_mode_and_trait_results(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_cli_phylogeny_align_mode_and_trait_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """CLI phylogeny should forward --align-mode and render tree_with_heatmap from --trait-results."""
 
     try:
@@ -721,7 +719,10 @@ def test_cli_phylogeny_align_mode_and_trait_results(
         encoding="utf-8",
     )
     analysis_out = tmp_path / "trait_analysis"
-    assert main(["analyze", str(fasta), "--metadata", str(meta), "--formats", "json", "-o", str(analysis_out)]) == 0
+    assert (
+        main(["analyze", str(fasta), "--metadata", str(meta), "--formats", "json", "-o", str(analysis_out)])
+        == 0
+    )
     trait_json = analysis_out / "analysis.json"
 
     observed_align_modes: list[str] = []

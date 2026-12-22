@@ -1,13 +1,16 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Integration tests for the high-level analysis API."""
 
 import pytest
 
-from codonkit import CodonAnalyzer, SequenceRecord
-from codonkit.analyzer import AnalysisConfig
-from codonkit.exceptions import AnalysisError
-from codonkit.genetic_code import GeneticCode
-from codonkit.models import ValidationConfig
-from codonkit.references import ReferenceManager, ReferenceProfile
+from codonlens import CodonAnalyzer, SequenceRecord
+from codonlens.analyzer import AnalysisConfig
+from codonlens.exceptions import AnalysisError
+from codonlens.genetic_code import GeneticCode
+from codonlens.models import ValidationConfig
+from codonlens.references import ReferenceManager, ReferenceProfile
 
 
 def test_complete_analysis_with_reference() -> None:
@@ -82,7 +85,13 @@ def test_lenient_batch_mode_handles_empty_all_n_and_stop_sequences() -> None:
         SequenceRecord("valid_seq", "ATGGCTGCCGACTAA"),
     ]
     results = analyzer.analyze_many(records)
-    assert [res.identifier for res in results] == ["empty_seq", "all_n", "stops_only", "internal_stop", "valid_seq"]
+    assert [res.identifier for res in results] == [
+        "empty_seq",
+        "all_n",
+        "stops_only",
+        "internal_stop",
+        "valid_seq",
+    ]
 
     for zero_codon_res in results[:3]:
         assert not zero_codon_res.validation.is_valid
@@ -138,7 +147,7 @@ def test_analyzer_supports_vertebrate_mitochondrial_code() -> None:
         reference=ref,
     )
     # TGA encodes Trp (2-fold) and ATA/ATG encode Met (2-fold) in table 2; AGA is a terminal stop.
-    # Synonymous ratios vs uniform: ATG (0.5/0.5=1), TGA (1.0/0.5=2), GCT (1.0/0.25=4), ATA (0.5/0.5=1) -> mean 2.0
+    # Synonymous ratios vs uniform: ATG=1, TGA=2, GCT=4, ATA=1 -> mean 2.0
     result = analyzer.analyze(SequenceRecord("mt_gene", "ATGTGAGCTATAAGA"))
     assert result.validation.is_valid
     assert result.metrics["sense_codons"] == 4
@@ -179,7 +188,7 @@ def test_new_intrinsic_metrics_positional_odds_and_parallel_analyze_many(monkeyp
         assert p_res.codon_counts == s_res.codon_counts
 
     # Test clean fallback to ThreadPoolExecutor when ProcessPoolExecutor is blocked in sandbox
-    import codonkit.analyzer as analyzer_mod
+    import codonlens.analyzer as analyzer_mod
 
     class BlockedProcessPool:
         def __init__(self, *args, **kwargs):

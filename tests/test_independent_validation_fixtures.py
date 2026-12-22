@@ -1,5 +1,8 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-Independent Benchmark Fixture Validation for CodonKit
+Independent Benchmark Fixture Validation for CodonLens
 
 This test suite independently validates:
 1. Positional composition (GC1, GC2, GC3, AT1, AT2, AT3)
@@ -15,17 +18,17 @@ This test suite independently validates:
 
 import pytest
 
-from codonkit.aggregation import CDSAggregator
-from codonkit.analyzer import AnalysisConfig, CodonAnalyzer
-from codonkit.genetic_code import GeneticCode
-from codonkit.metrics import (
+from codonlens.aggregation import CDSAggregator
+from codonlens.analyzer import AnalysisConfig, CodonAnalyzer
+from codonlens.genetic_code import GeneticCode
+from codonlens.metrics import (
     AdaptationMetrics,
     CodonUsageMetrics,
     CompositionMetrics,
     EvolutionaryMetrics,
     HostComparator,
 )
-from codonkit.models import SequenceRecord
+from codonlens.models import SequenceRecord
 
 
 def test_fixture_positional_composition_gc_at() -> None:
@@ -102,10 +105,7 @@ def test_fixture_sid_59_codon_usage_distance() -> None:
     comparator = HostComparator()
     code = GeneticCode.from_ncbi(1)
     syn_59 = [
-        c
-        for aa, family in code.synonymous_codons.items()
-        if aa != "*" and len(family) > 1
-        for c in family
+        c for aa, family in code.synonymous_codons.items() if aa != "*" and len(family) > 1 for c in family
     ]
     assert len(syn_59) == 59
 

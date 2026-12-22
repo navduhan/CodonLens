@@ -1,34 +1,27 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Composition and Oligonucleotide Metrics
+Nucleotide composition and boundary-safe dinucleotide/trinucleotide representation metrics.
 
-This module calculates whole-sequence and codon-position nucleotide metrics,
-GC content at synonymous third positions (GC3s), overlapping di-/trinucleotide
-frequencies, and observed/expected representation ratios for all 16
-dinucleotides. Pooled calculations preserve CDS boundaries.
-
-Classes:
-    - CompositionMetrics: Dependency-free nucleotide composition calculations.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Computes overall and positional GC/AT fractions, synonymous third-position GC3s,
+overall and frame-specific (pos12, pos23, pos31) 16-dinucleotide observed/expected
+ratios, and amino-acid-preserving synonymous permutation null distributions.
 """
-
-from __future__ import annotations
 
 import math
 import random
 from collections import Counter
 from collections.abc import Iterable, Sequence
 
-from ..genetic_code import GeneticCode
-
-DINUCLEOTIDES = tuple(left + right for left in "ACGT" for right in "ACGT")
+from codonlens.constants import DINUCLEOTIDES
+from codonlens.genetic_code import GeneticCode
 
 
 def _percentile(sorted_values: list[float], quantile: float) -> float:
-    """Calculate linear-interpolated quantile on a pre-sorted non-empty list."""
+    """
+    Compute linear-interpolated quantile on a pre-sorted non-empty numeric list.
+    """
 
     if len(sorted_values) == 1:
         return sorted_values[0]
@@ -42,14 +35,18 @@ def _percentile(sorted_values: list[float], quantile: float) -> float:
 
 
 def _paired_dinucleotide_odds(pairs: list[str]) -> dict[str, float | None]:
-    """Compute O/E ratios for ordered (left_pos, right_pos) base pairs."""
+    """
+    Compute 16-dinucleotide O/E ratios across ordered (left_position, right_position) pairs.
+    """
 
     if not pairs:
         return {pair: None for pair in DINUCLEOTIDES}
+
     total = float(len(pairs))
     left_counts = Counter(pair[0] for pair in pairs)
     right_counts = Counter(pair[1] for pair in pairs)
     pair_counts = Counter(pairs)
+
     result: dict[str, float | None] = {}
     for pair in DINUCLEOTIDES:
         observed = pair_counts[pair] / total
@@ -59,11 +56,15 @@ def _paired_dinucleotide_odds(pairs: list[str]) -> dict[str, float | None]:
 
 
 class CompositionMetrics:
-    """Calculate sequence composition and short-word statistics."""
+    """
+    Calculators for positional nucleotide fractions, k-mer frequencies, and dinucleotide O/E ratios.
+    """
 
     @staticmethod
     def _clean(sequence: str) -> str:
-        """Normalize RNA to DNA and retain unambiguous nucleotides only."""
+        """
+        Convert RNA U to T and retain unambiguous A/C/G/T nucleotides only.
+        """
 
         return "".join(base for base in sequence.upper().replace("U", "T") if base in "ACGT")
 
@@ -74,30 +75,48 @@ class CompositionMetrics:
         frame: int = 0,
         genetic_code: GeneticCode | None = None,
     ) -> dict[str, float]:
-        """Return whole, positional, and synonymous-third composition.
+        """
+        Compute whole-sequence, codon-position (1, 2, 3), and synonymous-third (GC3s) base fractions.
 
-        ``GC3s`` uses third positions of unambiguous sense codons belonging to
-        amino acids with more than one synonymous codon. Methionine,
-        tryptophan, stops, and ambiguous codons are therefore excluded.
+        Args:
+            sequence (str): Nucleotide coding sequence to analyze.
+            frame (int): Zero-based reading frame offset applied before codon splitting. Defaults to 0.
+            genetic_code (GeneticCode | None): Genetic code used to identify synonymous third positions. None
+                uses the instance default.
+
+        Returns:
+            dict[str, float]: Overall GC content along with GC1, GC2, GC3, GC3s, and per-position base
+                fractions.
         """
 
         if frame < 0:
             raise ValueError("frame must be non-negative.")
+
         raw = "".join(sequence.upper().replace("U", "T").split())
         clean = self._clean(raw)
         framed = raw[frame:]
-        positions = ["".join(base for base in framed[index::3] if base in "ACGT") for index in range(3)]
+        positions = ["".join(base for base in framed[idx::3] if base in "ACGT") for idx in range(3)]
         code = genetic_code or GeneticCode.from_ncbi(1)
-        codons = [framed[index : index + 3] for index in range(0, len(framed) - 2, 3)]
+        codons = [framed[idx : idx + 3] for idx in range(0, len(framed) - 2, 3)]
         synonymous_thirds = "".join(
             codon[2]
             for codon in codons
             if set(codon) <= set("ACGT")
-            and (amino_acid := code.translate(codon)) not in {None, "*"}
-            and len(code.synonymous_codons[amino_acid]) > 1
+            and (aa := code.translate(codon)) not in {None, "*"}
+            and len(code.synonymous_codons[aa]) > 1
         )
 
         def fraction(text: str, accepted: set[str]) -> float:
+            """
+            Compute the fraction of bases in text that belong to accepted.
+
+            Args:
+                text (str): Nucleotide string to scan.
+                accepted (set[str]): Bases counted toward the numerator.
+
+            Returns:
+                float: Fraction of accepted bases, or 0.0 for an empty string.
+            """
             return sum(base in accepted for base in text) / len(text) if text else 0.0
 
         third = positions[2]
@@ -122,24 +141,54 @@ class CompositionMetrics:
         }
 
     def oligonucleotide_frequencies(self, sequence: str, size: int) -> dict[str, float]:
-        """Return overlapping frequencies for observed words of requested size."""
+        """
+        Compute overlapping k-mer relative frequencies within a single sequence.
+
+        Args:
+            sequence (str): Nucleotide sequence to scan.
+            size (int): k-mer length.
+
+        Returns:
+            dict[str, float]: Mapping from k-mer to its relative frequency among all overlapping k-mers.
+        """
 
         return self.oligonucleotide_frequencies_many([sequence], size)
 
     def oligonucleotide_frequencies_many(self, sequences: Iterable[str], size: int) -> dict[str, float]:
-        """Return pooled word frequencies without crossing sequence boundaries."""
+        """
+        Compute pooled k-mer relative frequencies without spanning inter-sequence boundaries.
+
+        Args:
+            sequences (Iterable[str]): Nucleotide segments counted independently then pooled.
+            size (int): k-mer length.
+
+        Returns:
+            dict[str, float]: Mapping from k-mer to pooled relative frequency, with no k-mer spanning a segment
+                boundary.
+        """
 
         if size < 1:
             raise ValueError("Oligonucleotide size must be positive.")
+
         counts: Counter[str] = Counter()
-        for sequence in sequences:
-            clean = self._clean(sequence)
-            counts.update(clean[index : index + size] for index in range(max(0, len(clean) - size + 1)))
+        for seq in sequences:
+            clean = self._clean(seq)
+            counts.update(clean[idx : idx + size] for idx in range(max(0, len(clean) - size + 1)))
+
         total = sum(counts.values())
         return {word: count / total for word, count in sorted(counts.items())} if total else {}
 
     def representation(self, sequence: str, dinucleotide: str) -> float:
-        """Calculate a dinucleotide observed/expected representation ratio."""
+        """
+        Compute the Karlin-Mrazek observed/expected representation ratio for one dinucleotide.
+
+        Args:
+            sequence (str): Nucleotide sequence to analyze.
+            dinucleotide (str): Two-base string whose representation is measured.
+
+        Returns:
+            float: Observed/expected ratio of the dinucleotide under a mononucleotide null.
+        """
 
         clean = self._clean(sequence)
         pair = dinucleotide.upper().replace("U", "T")
@@ -147,42 +196,60 @@ class CompositionMetrics:
             raise ValueError("dinucleotide must contain exactly two A/C/G/T bases.")
         if len(clean) < 2:
             return 0.0
-        observed = sum(clean[index : index + 2] == pair for index in range(len(clean) - 1)) / (len(clean) - 1)
+
+        observed = sum(clean[idx : idx + 2] == pair for idx in range(len(clean) - 1)) / (len(clean) - 1)
         first = clean.count(pair[0]) / len(clean)
         second = clean.count(pair[1]) / len(clean)
         return observed / (first * second) if first and second else 0.0
 
     def dinucleotide_odds(self, sequence: str) -> dict[str, float | None]:
-        """Return observed/expected ratios for all 16 DNA dinucleotides."""
+        """
+        Compute observed/expected ratios across all 16 dinucleotides for one sequence.
 
-        clean = self._clean(sequence)
-        return self.dinucleotide_odds_many([clean])
+        Args:
+            sequence (str): Nucleotide sequence to analyze.
+
+        Returns:
+            dict[str, float | None]: Mapping from each of the 16 dinucleotides to its O/E ratio, or None where
+                the expectation is zero.
+        """
+
+        return self.dinucleotide_odds_many([self._clean(sequence)])
 
     def dinucleotide_odds_many(self, sequences: Iterable[str]) -> dict[str, float | None]:
-        """Return boundary-safe pooled O/E ratios across multiple CDSs.
+        """
+        Compute boundary-safe pooled 16-dinucleotide O/E ratios across multiple coding segments.
 
-        Adjacent bases from different CDSs are never counted as a biological
-        dinucleotide. Mononucleotide and within-CDS pair counts are pooled
-        before observed and expected frequencies are calculated.
+        Args:
+            sequences (Iterable[str]): Coding segments counted independently then pooled.
+
+        Returns:
+            dict[str, float | None]: Pooled O/E ratio per dinucleotide, with no pair spanning a segment
+                boundary.
         """
 
         mono_counts: Counter[str] = Counter()
         pair_counts: Counter[str] = Counter()
         nucleotide_total = 0
         pair_total = 0
-        for sequence in sequences:
-            clean = self._clean(sequence)
+
+        for seq in sequences:
+            clean = self._clean(seq)
             mono_counts.update(clean)
-            pairs = [clean[index : index + 2] for index in range(max(0, len(clean) - 1))]
+            pairs = [clean[idx : idx + 2] for idx in range(max(0, len(clean) - 1))]
             pair_counts.update(pairs)
             nucleotide_total += len(clean)
             pair_total += len(pairs)
+
         if nucleotide_total == 0 or pair_total == 0:
             return {pair: None for pair in DINUCLEOTIDES}
+
         result: dict[str, float | None] = {}
         for pair in DINUCLEOTIDES:
             observed = pair_counts[pair] / pair_total
-            expected = (mono_counts[pair[0]] / nucleotide_total) * (mono_counts[pair[1]] / nucleotide_total)
+            expected = (mono_counts[pair[0]] / nucleotide_total) * (
+                mono_counts[pair[1]] / nucleotide_total
+            )
             result[pair] = observed / expected if expected else None
         return result
 
@@ -190,7 +257,17 @@ class CompositionMetrics:
         self,
         sequences: str | Iterable[str],
     ) -> dict[str, dict[str, float | None]]:
-        """Return overall and codon-position-specific (1-2, 2-3, 3-1) dinucleotide O/E."""
+        """
+        Compute overall and frame-specific (pos12, pos23, pos31) 16-dinucleotide O/E ratios.
+
+        Args:
+            sequences (str | Iterable[str]): One sequence, or an iterable of coding segments pooled boundary-
+                safely.
+
+        Returns:
+            dict[str, dict[str, float | None]]: Mapping from frame key ('overall', 'pos12', 'pos23', 'pos31') to
+                that frame's 16 dinucleotide O/E ratios.
+        """
 
         segment_list = [sequences] if isinstance(sequences, str) else list(sequences)
         overall = self.dinucleotide_odds_many(segment_list)
@@ -198,6 +275,7 @@ class CompositionMetrics:
         pos23_pairs: list[str] = []
         pos31_pairs: list[str] = []
         valid_bases = set("ACGT")
+
         for raw_seg in segment_list:
             seg = "".join(raw_seg.upper().replace("U", "T").split())
             triplets = [seg[idx : idx + 3] for idx in range(0, len(seg) - 2, 3)]
@@ -209,6 +287,7 @@ class CompositionMetrics:
                 pos23_pairs.append(triplet[1:3])
                 if idx + 1 < len(triplets) and is_clean[idx + 1]:
                     pos31_pairs.append(triplet[2] + triplets[idx + 1][0])
+
         return {
             "overall": overall,
             "pos12": _paired_dinucleotide_odds(pos12_pairs),
@@ -225,10 +304,26 @@ class CompositionMetrics:
         preserve_rscu: bool = False,
         genetic_code: GeneticCode | None = None,
     ) -> dict[str, dict[str, float | None]]:
-        """Test dinucleotide O/E against AA-preserving synonymous permutation nulls."""
+        """
+        Compare observed dinucleotide O/E ratios against amino-acid-preserving synonymous shuffles.
+
+        Args:
+            codons (Sequence[str]): Sense codons of the observed coding sequence.
+            permutations (int): Number of synonymous shuffles drawn for the null distribution. Defaults to 200.
+            seed (int): Random seed controlling the shuffles. Defaults to 1.
+            preserve_rscu (bool): Whether shuffles preserve the observed RSCU in addition to the amino acid
+                sequence. Defaults to False.
+            genetic_code (GeneticCode | None): Genetic code defining synonymous families. None uses the instance
+                default.
+
+        Returns:
+            dict[str, dict[str, float | None]]: Per-dinucleotide observed ratio, null mean, z-score, and
+                empirical P value.
+        """
 
         if permutations < 1:
             raise ValueError("permutations must be at least 1.")
+
         code = genetic_code or GeneticCode.from_ncbi(1)
         sense_codons = [
             normalized
@@ -278,23 +373,24 @@ class CompositionMetrics:
                     "p_value": None,
                 }
                 continue
+
             m = len(null_vals)
             null_mean = sum(null_vals) / m
             null_sd = (
-                math.sqrt(sum((val - null_mean) ** 2 for val in null_vals) / (m - 1))
-                if m > 1
-                else 0.0
+                math.sqrt(sum((val - null_mean) ** 2 for val in null_vals) / (m - 1)) if m > 1 else 0.0
             )
             ordered = sorted(null_vals)
             ci_low = _percentile(ordered, 0.025)
             ci_high = _percentile(ordered, 0.975)
+
             if obs is None:
-                z_score: float | None = None
-                p_value: float | None = None
+                z_score = None
+                p_value = None
             else:
                 z_score = (obs - null_mean) / null_sd if null_sd > 0.0 else 0.0
                 extreme = sum(abs(val - null_mean) >= abs(obs - null_mean) for val in null_vals)
                 p_value = (extreme + 1) / (m + 1)
+
             summary[pair] = {
                 "observed": obs,
                 "null_mean": null_mean,
@@ -313,19 +409,32 @@ class CompositionMetrics:
         overrepresented: float = 1.25,
         underrepresented: float = 0.78,
     ) -> dict[str, str]:
-        """Classify O/E ratios using configurable literature thresholds."""
+        """
+        Label dinucleotide O/E ratios using Karlin-Mrazek under/overrepresentation cutoffs.
+
+        Args:
+            odds (dict[str, float | None]): Dinucleotide O/E ratios to label.
+            overrepresented (float): Ratio at or above which a dinucleotide is called overrepresented. Defaults
+                to 1.25.
+            underrepresented (float): Ratio at or below which a dinucleotide is called underrepresented.
+                Defaults to 0.78.
+
+        Returns:
+            dict[str, str]: Mapping from dinucleotide to 'over', 'under', or 'neutral'.
+        """
 
         if underrepresented >= overrepresented:
             raise ValueError("underrepresented threshold must be below overrepresented threshold.")
+
         return {
             pair: (
                 "undefined"
-                if value is None
+                if val is None
                 else "overrepresented"
-                if value > overrepresented
+                if val > overrepresented
                 else "underrepresented"
-                if value < underrepresented
+                if val < underrepresented
                 else "neutral"
             )
-            for pair, value in odds.items()
+            for pair, val in odds.items()
         }

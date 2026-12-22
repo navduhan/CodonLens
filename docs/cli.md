@@ -1,29 +1,29 @@
 # Command-line interface
 
-The `codonkit` command is installed with the package. Display the available subcommands with:
+The `codonlens` command is installed with the package. Display the available subcommands with:
 
 ```bash
-codonkit --help
-codonkit --version
+codonlens --help
+codonlens --version
 ```
 
 ## Analyze coding sequences
 
 ```bash
-codonkit analyze coding_sequences.fasta \
+codonlens analyze coding_sequences.fasta \
   --reference host_reference.json \
   --formats json,csv,html \
   --plots \
   --output results
 ```
 
-With `--plots`, CodonKit writes browser-independent 600-DPI PNG figures by
+With `--plots`, CodonLens writes browser-independent 600-DPI PNG figures by
 default. Figures include RSCU heatmaps and profiles,
 evolutionary diagnostics, nucleotide-composition summaries, and dinucleotide
 profiles and heatmaps. Select formats explicitly when needed:
 
 ```bash
-codonkit analyze coding_sequences.fasta \
+codonlens analyze coding_sequences.fasta \
   --plots \
   --plot-formats png,pdf,svg,tiff \
   --plot-group-key genotype \
@@ -31,11 +31,11 @@ codonkit analyze coding_sequences.fasta \
 ```
 
 PNG, PDF, SVG and TIFF figures use Matplotlib only and are the default. Install the plotting dependency with
-`python -m pip install "CodonKit[plot]"`.
+`python -m pip install "CodonLens[plot]"`.
 
 Interactive HTML is optional and useful for hovering, zooming and inspecting
 large datasets. Install it with `python -m pip install
-"CodonKit[interactive]"`, then request `--plot-formats html` or
+"CodonLens[interactive]"`, then request `--plot-formats html` or
 `--plot-formats png,html`. Plotly JavaScript is embedded in each output file,
 so viewing does not require internet access. Kaleido and Chrome automation are
 not required.
@@ -43,12 +43,12 @@ not required.
 The static collection includes `codon_preference_upset`, an UpSet-style view
 of exact preferred-codon overlaps across the field selected by
 `--plot-group-key`. A codon is preferred when its group-mean RSCU is at least
-1.6 by default. CodonKit also writes
+1.6 by default. CodonLens also writes
 `codon_preference_intersections.tsv`, which lists the groups and codons behind
 every intersection. Configure the analysis with:
 
 ```bash
-codonkit analyze coding_sequences.csv \
+codonlens analyze coding_sequences.csv \
   --plots \
   --plot-group-key genotype \
   --rscu-preference-threshold 1.6 \
@@ -75,7 +75,7 @@ Additional data-aware publication figures include:
 Genome FASTA + GFF3 annotations and multi-core batch execution are supported directly:
 
 ```bash
-codonkit analyze genome.fna \
+codonlens analyze genome.fna \
   --gff annotations.gff3 \
   --threads 4 \
   --plots \
@@ -90,7 +90,7 @@ figures generated and gives an explicit reason for each skipped figure.
 For a table containing isolate and gene metadata, run per-gene analysis and boundary-aware pooling together:
 
 ```bash
-codonkit analyze isolate_cds.csv \
+codonlens analyze isolate_cds.csv \
   --aggregate-by isolate \
   --gene-key gene \
   --focus-gene F \
@@ -109,7 +109,7 @@ sample02_F,sample02,F,B,turkey,2024-02-17
 ```
 
 ```bash
-codonkit analyze f_gene_sequences.fasta \
+codonlens analyze f_gene_sequences.fasta \
   --metadata metadata.csv \
   --aggregate-by isolate \
   --gene-key gene \
@@ -118,7 +118,7 @@ codonkit analyze f_gene_sequences.fasta \
   --output results
 ```
 
-CodonKit uses the supplied `genotype` value for groups; it does not assign
+CodonLens uses the supplied `genotype` value for groups; it does not assign
 genotype A, B, or another label from sequence alone. See the [input and
 validation guide](input_validation.md) for supported metadata layouts and
 identifier validation.
@@ -126,7 +126,7 @@ identifier validation.
 ## Compare host references
 
 ```bash
-codonkit compare coding_sequences.fasta \
+codonlens compare coding_sequences.fasta \
   --host chicken_reference.json \
   --host turkey_reference.json \
   --host human_reference.json \
@@ -136,7 +136,7 @@ codonkit compare coding_sequences.fasta \
 ## Build a reference
 
 ```bash
-codonkit reference build highly_expressed_cds.fasta \
+codonlens reference build highly_expressed_cds.fasta \
   --name chicken_high_expression \
   --reference-version 1 \
   --source "curated CDS collection" \
@@ -148,7 +148,7 @@ References should document their sequence-selection criteria, organism or cell t
 ## Infer a phylogeny
 
 ```bash
-codonkit phylogeny coding_sequences.fasta \
+codonlens phylogeny coding_sequences.fasta \
   --metadata metadata.csv \
   --group-key genotype \
   --date-key year \
@@ -164,12 +164,12 @@ Here, `--group-key genotype` colors or groups tree tips using the genotype
 column in `metadata.csv`. Records without that field are displayed as
 `Unknown`; tree clustering by itself does not create genotype labels.
 
-Publication mode requires trimAL unless `--no-trim` is explicitly selected. CodonKit reports missing executables and does not silently substitute an alternative method.
+Publication mode requires trimAL unless `--no-trim` is explicitly selected. CodonLens reports missing executables and does not silently substitute an alternative method.
 
 ## Optimize or harmonize a coding sequence
 
 ```bash
-codonkit optimize input.fasta \
+codonlens optimize input.fasta \
   --reference host_reference.json \
   --preset mammalian_mrna \
   --candidates 20 \
@@ -181,7 +181,7 @@ codonkit optimize input.fasta \
 For two-species Angov codon harmonization (preserving donor relative codon-frequency rhythm in the expression host):
 
 ```bash
-codonkit optimize input.fasta \
+codonlens optimize input.fasta \
   --direction harmonize \
   --donor-reference donor_reference.json \
   --reference host_reference.json \

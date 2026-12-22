@@ -1,12 +1,15 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Tests for reproducible synonymous design and translation preservation."""
 
 import pytest
 
-from codonkit import AnalysisError, CodonAnalyzer, SequenceRecord
-from codonkit.genetic_code import GeneticCode
-from codonkit.metrics import CodonUsageMetrics
-from codonkit.optimizer import CodonOptimizer, OptimizationConfig, five_prime_stem_score
-from codonkit.references import ReferenceManager
+from codonlens import AnalysisError, CodonAnalyzer, SequenceRecord
+from codonlens.genetic_code import GeneticCode
+from codonlens.metrics import CodonUsageMetrics
+from codonlens.optimizer import CodonOptimizer, OptimizationConfig, five_prime_stem_score
+from codonlens.references import ReferenceManager
 
 
 def _translate(sequence: str) -> str:
@@ -121,7 +124,7 @@ def test_optimizer_deoptimize_and_match_modes() -> None:
     )
     best_match = matched.candidates[0]
     assert _translate(best_match.sequence) == _translate(source)
-    # All-GCC over-optimized sequence has CAI = 1.0; matched design should match 75/25 split (RSCU GCC=3.0, GCT=1.0)
+    # Over-optimized GCC sequence has CAI=1.0; matched design approximates 75/25 split.
     assert best_match.cai < 0.95
     match_codons = [best_match.sequence[i : i + 3] for i in range(0, len(best_match.sequence) - 3, 3)]
     rscu = CodonUsageMetrics(code).rscu(match_codons)
@@ -288,8 +291,7 @@ def test_optimizer_harmonize_preserves_pause_sites_and_requires_donor_counts() -
         OptimizationConfig(direction="optimize", candidates=1, iterations=200, seed=13),
     )
     std_codons = [
-        std_opt.candidates[0].sequence[i : i + 3]
-        for i in range(0, len(std_opt.candidates[0].sequence) - 3, 3)
+        std_opt.candidates[0].sequence[i : i + 3] for i in range(0, len(std_opt.candidates[0].sequence) - 3, 3)
     ]
     assert [std_codons[5], std_codons[6], std_codons[7]] == ["CTG", "GCC", "AAG"]
     assert best_harm.cai < std_opt.candidates[0].cai
@@ -322,10 +324,18 @@ def test_optimizer_harmonize_preserves_pause_sites_and_requires_donor_counts() -
 def test_five_prime_stem_score_and_hairpin_avoidance() -> None:
     # Minimum hairpin loop is 3 unpaired bases (j - i >= 4)
     assert five_prime_stem_score("ATGC") == 0.0
-    assert five_prime_stem_score("GGGAAACCC", window_nt=42) == pytest.approx(9.0)  # 3 G-C pairs around 3-nt loop
-    assert five_prime_stem_score("GGGAACCC", window_nt=42) == pytest.approx(6.0)  # inner G-C blocked by 2-nt loop
-    assert five_prime_stem_score("AAACCCTTT", window_nt=42) == pytest.approx(6.0)  # 3 A-T pairs around 3-nt loop
-    assert five_prime_stem_score("GGGAAATTT", window_nt=42) == pytest.approx(3.0)  # 3 G-T wobble pairs around 3-nt loop
+    assert five_prime_stem_score("GGGAAACCC", window_nt=42) == pytest.approx(
+        9.0
+    )  # 3 G-C pairs around 3-nt loop
+    assert five_prime_stem_score("GGGAACCC", window_nt=42) == pytest.approx(
+        6.0
+    )  # inner G-C blocked by 2-nt loop
+    assert five_prime_stem_score("AAACCCTTT", window_nt=42) == pytest.approx(
+        6.0
+    )  # 3 A-T pairs around 3-nt loop
+    assert five_prime_stem_score("GGGAAATTT", window_nt=42) == pytest.approx(
+        3.0
+    )  # 3 G-T wobble pairs around 3-nt loop
 
     # Strong 5' GC stem-loop coding sequence encoding M-P-Q-K-P-T-H-K-P-Q-K-P-T-N + downstream body
     hairpin_5p = "ATGCCGCAGAAGCCGACGCACAAGCCGCAGAAGCCGACGAAC" + ("GCTGACCTG" * 10) + "TAA"

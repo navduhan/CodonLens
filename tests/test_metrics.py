@@ -1,12 +1,15 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Tests for codon adaptation, usage, composition, host, and pair metrics."""
 
 import math
 
 import pytest
 
-from codonkit.exceptions import AnalysisError, ReferenceDataError
-from codonkit.genetic_code import GeneticCode
-from codonkit.metrics import (
+from codonlens.exceptions import AnalysisError, ReferenceDataError
+from codonlens.genetic_code import GeneticCode
+from codonlens.metrics import (
     AdaptationMetrics,
     CodonUsageMetrics,
     CompositionMetrics,
@@ -14,7 +17,7 @@ from codonkit.metrics import (
     HostComparator,
     PairMetrics,
 )
-from codonkit.models import SequenceRecord
+from codonlens.models import SequenceRecord
 
 
 def test_cai_known_geometric_mean() -> None:
@@ -143,7 +146,9 @@ def test_enc_standard_code_bit_for_bit_legacy_equivalence_and_nonstandard_codes(
     # Uniform usage across all 60 sense codons -> ENC == 60.0
     assert mito_usage.enc(all_mito_sense * 5) == pytest.approx(60.0)
     # Single codon per family across all 20 families -> ENC == 20.0
-    one_per_family = [family[0] for aa, family in mito_code.synonymous_codons.items() if aa != "*" for _ in range(5)]
+    one_per_family = [
+        family[0] for aa, family in mito_code.synonymous_codons.items() if aa != "*" for _ in range(5)
+    ]
     assert mito_usage.enc(one_per_family) == pytest.approx(20.0)
 
     # Bacterial genetic code (table_id=11)
@@ -253,19 +258,14 @@ def test_enc_novembre_enc_sun_gravy_and_aromaticity() -> None:
         usage.enc_sun([])
     assert 23.0 <= usage.enc_sun(["GCT", "AAA"]) <= 61.0
     extreme_subfam_single = [
-        fam[0]
-        for fam in usage.genetic_code.synonymous_subfamilies.values()
-        for _ in range(50)
+        fam[0] for fam in usage.genetic_code.synonymous_subfamilies.values() for _ in range(50)
     ]
     # Exact closed-form rational identity at n=50 per subfamily:
     # 2 + 12*(52^2/2602) + 1*(53^2/2603) + 8*(54^2/2604) = 24.508072179037004
     expected_subfam_50 = 2.0 + 12.0 * (2704.0 / 2602.0) + (2809.0 / 2603.0) + 8.0 * (2916.0 / 2604.0)
     assert usage.enc_sun(extreme_subfam_single) == pytest.approx(expected_subfam_50)
     extreme_aa_single = [
-        fam[0]
-        for aa, fam in usage.genetic_code.synonymous_codons.items()
-        if aa != "*"
-        for _ in range(50)
+        fam[0] for aa, fam in usage.genetic_code.synonymous_codons.items() if aa != "*" for _ in range(50)
     ]
     assert 20.0 <= usage.enc_sun(extreme_aa_single, subfamily_split=False) < 22.0
 
@@ -379,7 +379,7 @@ def test_tai_weights_from_trna_counts_and_metagene_profile() -> None:
     # Ala with IGC=5: GCT (I:U, s=0) -> W=5 -> w=0.5; GCC (I:C, s=0.28) -> W=3.6 -> w=0.36
     assert euk_weights["GCT"] == pytest.approx(0.5)
     assert euk_weights["GCC"] == pytest.approx(0.36)
-    # In eukaryote, ATA has no TAT/AAT tRNA -> receives geometric-mean fallback; in bacteria, CAT lysidine pairs ATA!
+    # In eukaryote, ATA receives geometric-mean fallback; in bacteria, CAT lysidine pairs ATA.
     bact_weights = adapt.tai_weights_from_trna_counts({"GAA": 10, "IGC": 5, "CAT": 4}, kingdom="bacteria")
     assert bact_weights["ATA"] == pytest.approx((1.0 - 0.885) * 4 / 10.0)
 

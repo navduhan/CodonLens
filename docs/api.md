@@ -1,6 +1,6 @@
 # Python API and extension guide
 
-`CodonAnalyzer` is the primary analysis interface. Individual calculators in `codonkit.metrics` can also be used independently. Inputs and outputs are standard-library dataclasses that can be serialized without a framework-specific schema library and remain available regardless of which optional dependencies are installed.
+`CodonAnalyzer` is the primary analysis interface. Individual calculators in `codonlens.metrics` can also be used independently. Inputs and outputs are standard-library dataclasses that can be serialized without a framework-specific schema library and remain available regardless of which optional dependencies are installed.
 
 `CDSAggregator` uses a configured `CodonAnalyzer` to generate per-gene results, boundary-aware genome-wide results for each isolate, and results for any requested focus genes. Records identify their isolate and gene through metadata; no gene name is hard-coded.
 
@@ -41,88 +41,88 @@ vector output without ETE3's optional Qt interface.
 ## High-level analysis API
 
 ```{eval-rst}
-.. autoclass:: codonkit.analyzer.AnalysisConfig
+.. autoclass:: codonlens.analyzer.AnalysisConfig
    :members:
 
-.. autoclass:: codonkit.analyzer.CodonAnalyzer
+.. autoclass:: codonlens.analyzer.CodonAnalyzer
    :members:
 
-.. autofunction:: codonkit.analyzer.analyzer_from_reference_files
+.. autofunction:: codonlens.analyzer.analyzer_from_reference_files
 ```
 
 ## Sequence models and validation
 
 ```{eval-rst}
-.. autoclass:: codonkit.models.SequenceRecord
+.. autoclass:: codonlens.models.SequenceRecord
    :members:
 
-.. autoclass:: codonkit.models.ValidationConfig
+.. autoclass:: codonlens.models.ValidationConfig
    :members:
 
-.. autoclass:: codonkit.models.ValidationReport
+.. autoclass:: codonlens.models.ValidationReport
    :members:
 
-.. autoclass:: codonkit.validation.SequenceValidator
+.. autoclass:: codonlens.validation.SequenceValidator
    :members:
 
-.. autoclass:: codonkit.parsers.SequenceParser
+.. autoclass:: codonlens.parsers.SequenceParser
    :members:
 ```
 
 ## References and aggregation
 
 ```{eval-rst}
-.. autoclass:: codonkit.references.ReferenceProfile
+.. autoclass:: codonlens.references.ReferenceProfile
    :members:
 
-.. autoclass:: codonkit.references.ReferenceManager
+.. autoclass:: codonlens.references.ReferenceManager
    :members:
 
-.. autoclass:: codonkit.aggregation.CDSAggregator
+.. autoclass:: codonlens.aggregation.CDSAggregator
    :members:
 
-.. autoclass:: codonkit.aggregation.IsolateAnalysis
+.. autoclass:: codonlens.aggregation.IsolateAnalysis
    :members:
 ```
 
 ## Comparative analysis and visualization
 
 ```{eval-rst}
-.. autoclass:: codonkit.comparative.ComparativeAnalyzer
+.. autoclass:: codonlens.comparative.ComparativeAnalyzer
    :members:
 
-.. autoclass:: codonkit.visualization.PlotManager
+.. autoclass:: codonlens.visualization.PlotManager
    :members:
 
-.. autoclass:: codonkit.visualization.PublicationPlotManager
+.. autoclass:: codonlens.visualization.PublicationPlotManager
    :members:
 ```
 
 ## Phylogenetics and temporal analysis
 
 ```{eval-rst}
-.. autoclass:: codonkit.phylogenetics.PhylogeneticAnalyzer
+.. autoclass:: codonlens.phylogenetics.PhylogeneticAnalyzer
    :members:
 
-.. autoclass:: codonkit.phylogenetics.TemporalAnalyzer
+.. autoclass:: codonlens.phylogenetics.TemporalAnalyzer
    :members:
 
-.. autoclass:: codonkit.phylogenetics.PhylogeneticComparator
+.. autoclass:: codonlens.phylogenetics.PhylogeneticComparator
    :members:
 
-.. autoclass:: codonkit.phylo_visualization.ETE3TreePlotter
+.. autoclass:: codonlens.phylo_visualization.ETE3TreePlotter
    :members:
 ```
 
 ## Sequence design and reporting
 
 ```{eval-rst}
-.. autoclass:: codonkit.optimizer.OptimizationConfig
+.. autoclass:: codonlens.optimizer.OptimizationConfig
    :members:
 
-.. autoclass:: codonkit.optimizer.CodonOptimizer
+.. autoclass:: codonlens.optimizer.CodonOptimizer
    :members:
 
-.. autoclass:: codonkit.reporting.ReportGenerator
+.. autoclass:: codonlens.reporting.ReportGenerator
    :members:
 ```

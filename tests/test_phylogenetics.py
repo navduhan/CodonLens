@@ -1,3 +1,6 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Unit tests for phylogenetic orchestration, temporal analysis, and tree plotting."""
 
 from __future__ import annotations
@@ -19,10 +22,10 @@ if "cgi" not in sys.modules:
 
 import pytest
 
-from codonkit.exceptions import OptionalDependencyError
-from codonkit.models import SequenceRecord
-from codonkit.phylo_visualization import ETE3TreePlotter
-from codonkit.phylogenetics import (
+from codonlens.exceptions import OptionalDependencyError
+from codonlens.models import SequenceRecord
+from codonlens.phylo_visualization import ETE3TreePlotter
+from codonlens.phylogenetics import (
     PhylogeneticAnalyzer,
     PhylogeneticComparator,
     TemporalAnalyzer,
@@ -55,7 +58,9 @@ def test_execute_handles_missing_binary_and_nonzero_exit(tmp_path: Path) -> None
         PhylogeneticAnalyzer._execute([str(tmp_path / "definitely_missing_binary_xyz123")])
 
     with pytest.raises(RuntimeError, match="Command failed"):
-        PhylogeneticAnalyzer._execute([sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(2)"])
+        PhylogeneticAnalyzer._execute(
+            [sys.executable, "-c", "import sys; sys.stderr.write('boom\\n'); sys.exit(2)"]
+        )
 
     captured = tmp_path / "out" / "stdout.txt"
     PhylogeneticAnalyzer._execute([sys.executable, "-c", "print('hello_phylo')"], stdout=captured)
@@ -112,13 +117,21 @@ def test_codon_align_validation_errors(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="internal stop codon"):
         analyzer.codon_align(
-            [SequenceRecord("a", "ATGTAAAAA"), SequenceRecord("b", "ATGAAAAAA"), SequenceRecord("c", "ATGCCCCCC")],
+            [
+                SequenceRecord("a", "ATGTAAAAA"),
+                SequenceRecord("b", "ATGAAAAAA"),
+                SequenceRecord("c", "ATGCCCCCC"),
+            ],
             tmp_path / "out.fa",
         )
 
     with pytest.raises(ValueError, match="ambiguous"):
         analyzer.codon_align(
-            [SequenceRecord("a", "ATGNNNAAA"), SequenceRecord("b", "ATGAAAAAA"), SequenceRecord("c", "ATGCCCCCC")],
+            [
+                SequenceRecord("a", "ATGNNNAAA"),
+                SequenceRecord("b", "ATGAAAAAA"),
+                SequenceRecord("c", "ATGCCCCCC"),
+            ],
             tmp_path / "out.fa",
         )
 
@@ -148,7 +161,15 @@ def test_trim_optional_fallback_required_error_and_execution(
     recorded: list[list[str]] = []
     monkeypatch.setattr(analyzer, "_execute", lambda command, *, stdout=None: recorded.append(command))
     trimmed, trim_cmd = analyzer.trim(source, tmp_path / "trimmed.fasta", mode="gappyout", required=True)
-    assert trim_cmd == ["/usr/local/bin/trimal", "-gappyout", "-in", str(source), "-out", str(trimmed), "-fasta"]
+    assert trim_cmd == [
+        "/usr/local/bin/trimal",
+        "-gappyout",
+        "-in",
+        str(source),
+        "-out",
+        str(trimmed),
+        "-fasta",
+    ]
     assert recorded == [trim_cmd]
 
 

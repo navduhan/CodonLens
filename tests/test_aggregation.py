@@ -1,9 +1,12 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """Tests for per-isolate CDS pooling and focus-gene selection."""
 
 import json
 
-from codonkit import CDSAggregator, CodonAnalyzer, SequenceRecord
-from codonkit.cli import main
+from codonlens import CDSAggregator, CodonAnalyzer, SequenceRecord
+from codonlens.cli import main
 
 
 def _records() -> list[SequenceRecord]:
@@ -71,10 +74,11 @@ def test_cli_aggregation_outputs_all_scopes(tmp_path) -> None:
 def test_fasta_header_metadata_supports_aggregation(tmp_path) -> None:
     fasta = tmp_path / "cds.fasta"
     fasta.write_text(
-        ">iso1_N isolate=iso1 gene=N genotype=A\nATGTTTTAA\n>iso1_F isolate=iso1 gene=F genotype=A\nATGCCCTAA\n",
+        ">iso1_N isolate=iso1 gene=N genotype=A\nATGTTTTAA\n"
+        ">iso1_F isolate=iso1 gene=F genotype=A\nATGCCCTAA\n",
         encoding="utf-8",
     )
-    from codonkit.parsers import SequenceParser
+    from codonlens.parsers import SequenceParser
 
     records = SequenceParser().parse(fasta)
     assert records[0].metadata == {"isolate": "iso1", "gene": "N", "genotype": "A"}
@@ -82,10 +86,12 @@ def test_fasta_header_metadata_supports_aggregation(tmp_path) -> None:
 
 
 def test_aggregation_preserves_reading_frame_and_shared_metadata() -> None:
-    from codonkit.analyzer import AnalysisConfig
-    from codonkit.models import ValidationConfig
+    from codonlens.analyzer import AnalysisConfig
+    from codonlens.models import ValidationConfig
 
-    analyzer = CodonAnalyzer(AnalysisConfig(validation=ValidationConfig(reading_frame=1, ambiguous_policy="skip")))
+    analyzer = CodonAnalyzer(
+        AnalysisConfig(validation=ValidationConfig(reading_frame=1, ambiguous_policy="skip"))
+    )
     records = [
         SequenceRecord(
             "iso1_N",

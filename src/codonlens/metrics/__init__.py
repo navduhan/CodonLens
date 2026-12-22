@@ -1,14 +1,9 @@
+# Author: Naveen Duhan
+# Created: 2025-07-20
+
 """
-CodonKit Metric Implementations
-
-This package groups independent, testable calculation classes for adaptation,
-codon usage, nucleotide composition, oligonucleotide representation, codon
-pairs, host comparison, and evolutionary diagnostics.
-
-:Created: July 20, 2026
-:Updated: July 20, 2026
-:Author: Naveen Duhan
-:Version: 1.0.0
+Codon-usage, adaptation, compositional, evolutionary, codon-pair, and multi-host
+metric calculators for CodonLens.
 """
 
 from .adaptation import AdaptationMetrics

@@ -2,6 +2,6 @@ include README.md LICENSE
 include Dockerfile environment.yml
 recursive-include docs *.md
 include docs/conf.py docs/requirements.txt
-include docs/assets/codonkit_graphical_abstract.png
+include docs/assets/codonlens_graphical_abstract.png
 prune docs/_build
 recursive-include examples *.py

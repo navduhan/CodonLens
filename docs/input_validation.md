@@ -6,7 +6,7 @@ FASTA identifiers must be unique. Empty inputs (empty files, header-only tables,
 
 Per-isolate aggregation requires an isolate field and a gene field. These can be columns in the sequence table, key/value tokens in FASTA descriptions, GenBank CDS annotations, or a separate CSV/TSV joined with `--metadata`. A typical metadata table contains `identifier,isolate,gene,genotype,host,collection_date,country,accession`.
 
-CodonKit does not infer genotype, host, isolate, collection date, country,
+CodonLens does not infer genotype, host, isolate, collection date, country,
 or accession from the sequence. These values must be supplied by the user or
 obtained from a curated source. Genotype metadata can be used for grouping and
 tree-tip colors, but the label remains an annotation rather than an automatic
@@ -28,7 +28,7 @@ sample02_F,sample02,F,B,turkey,2024-02-17,Canada,ABC00002
 ```
 
 ```bash
-codonkit analyze sequences.fasta \
+codonlens analyze sequences.fasta \
   --metadata metadata.csv \
   --aggregate-by isolate \
   --gene-key gene \
