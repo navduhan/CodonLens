@@ -631,23 +631,20 @@ def test_metagene_ramp_optimal_volcano_and_optimization_summary(tmp_path: Path) 
     assert "Candidate Trade-offs" in opt_html.read_text(encoding="utf-8")
 
 
-def test_ete3_tree_with_heatmap_standardized_and_raw(tmp_path: Path) -> None:
-    """ETE3TreePlotter.tree_with_heatmap should align tree leaves and trait columns cleanly."""
+def test_ete4_tree_with_heatmap_standardized_and_raw(tmp_path: Path) -> None:
+    """ETE4TreePlotter.tree_with_heatmap should align tree leaves and trait columns cleanly."""
 
-    from codonlens.phylo_visualization import ETE3TreePlotter
+    from codonlens.phylo_visualization import ETE4TreePlotter
     from codonlens.phylogenetics import TemporalAnalyzer
 
-    try:
-        ETE3TreePlotter._import_ete3()
-    except (ImportError, ModuleNotFoundError):
-        pytest.skip("ete3 is not installed")
+    pytest.importorskip("ete4")
     mpl = pytest.importorskip("matplotlib")
     plt = pytest.importorskip("matplotlib.pyplot")
 
     results = _sample_results("genotype")
     newick = "((a1:0.05,a2:0.08)96:0.04,(b1:0.07,b2:0.11)91:0.05);"
     groups = {"a1": "A", "a2": "A", "b1": "B", "b2": "B"}
-    plotter = ETE3TreePlotter()
+    plotter = ETE4TreePlotter()
 
     with pytest.raises(ValueError, match="At least one metric"):
         plotter.tree_with_heatmap(newick, results, metrics=())

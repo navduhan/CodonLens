@@ -8,14 +8,14 @@ Add a metric by implementing a focused calculation class and invoking it from `C
 
 `ComparativeAnalyzer.automatic_test(left, right, paired=False, alpha=0.05, estimand="mean", confidence=0.95, bootstrap_replicates=2000, random_seed=1)` implements estimand-first two-sample inference. Setting `estimand="mean"` selects Welch's unequal-variance $t$ test (or paired $t$ test when `paired=True`) with Hedges' $g$ (or Cohen's $d_z$); setting `estimand="distribution"` selects Mann–Whitney U (or Wilcoxon signed-rank when `paired=True`) with rank-biserial correlation and Hodges–Lehmann shift. Normality diagnostics are reported alongside a deterministic percentile-bootstrap interval without silently changing the scientific estimand.
 
-`ComparativeAnalyzer` accepts mappings or `AnalysisResult` collections containing numeric metrics and grouping metadata. SciPy is used for inferential tests and clustering, while NumPy and scikit-learn support multivariate analyses. It exposes Welch and Mann-Whitney tests, Hedges' $g$, $\Delta\text{RSCU}$ optimal-codon discovery (`identify_optimal_codons`), FDR correction, PCA, correspondence analysis, stratified and repeated grouped LDA, hierarchical clustering, correlations, and distances.
+`ComparativeAnalyzer` accepts mappings or `AnalysisResult` collections containing numeric metrics and grouping metadata. SciPy is used for inferential tests and clustering, while NumPy and scikit-learn support multivariate analyses. It exposes Welch and Mann-Whitney tests, Hedges' $g$, $\Delta\text{RSCU}$ optimal-codon discovery (`identify_optimal_codons`), FDR correction, PCA, correspondence analysis, exact-hash and identity-threshold sequence clustering (`cluster_sequences_by_identity`), stratified and repeated grouped LDA (`repeated_grouped_discriminant`), hierarchical clustering, correlations, and distances.
 
-`PlotManager` provides optional self-contained interactive HTML (`rscu_heatmap`, `enc_gc3`, `neutrality`, `parity_rule_2`, `sliding_cai`, `coa_biplot`, `optimization_summary`) without Kaleido or browser automation. `PublicationPlotManager` returns browser-independent static Matplotlib figures with the Okabe-Ito palette, redundant markers, sample sizes, standard errors, outward-offset axes, and isolated `rcParams`. Its methods cover grouped PCA and LDA, `rscu_pca_biplot`, `coa_biplot`, two-way hierarchically clustered `rscu_clustermap`, held-out confusion matrices, exact 59-codon `rscu_profiles` and `rscu_similarity_heatmap`, UpSet-style `codon_preference_upset`, `optimal_codon_volcano`, `composition_overview`, `metric_correlation_heatmap`, `evolutionary_diagnostics`, `dinucleotide_profiles`, `dinucleotide_heatmap`, frame-specific `positional_dinucleotides`, `metagene_ramp`, `sliding_cai`, `host_adaptation_landscape`, and 3-panel `optimization_summary` design trade-offs. `ETE3TreePlotter.tree_with_heatmap` aligns ML or dated phylogenies row-for-row with codon-usage trait matrices. `save` exports PNG, TIFF, PDF, or SVG.
+`PlotManager` provides optional self-contained interactive HTML (`rscu_heatmap`, `enc_gc3`, `neutrality`, `parity_rule_2`, `sliding_cai`, `coa_biplot`, `optimization_summary`) without Kaleido or browser automation. `PublicationPlotManager` returns browser-independent static Matplotlib figures with the Okabe-Ito palette, redundant markers, sample sizes, standard errors, outward-offset axes, and isolated `rcParams`. Its methods cover grouped PCA and LDA, `rscu_pca_biplot`, `coa_biplot`, two-way hierarchically clustered `rscu_clustermap`, held-out confusion matrices, exact 59-codon `rscu_profiles` and `rscu_similarity_heatmap`, UpSet-style `codon_preference_upset`, `optimal_codon_volcano`, `composition_overview`, `metric_correlation_heatmap`, `evolutionary_diagnostics`, `dinucleotide_profiles`, `dinucleotide_heatmap`, frame-specific `positional_dinucleotides`, `metagene_ramp`, `sliding_cai`, `host_adaptation_landscape`, and 3-panel `optimization_summary` design trade-offs. `ETE4TreePlotter.tree_with_heatmap` aligns ML or dated phylogenies row-for-row with codon-usage trait matrices. `save` exports PNG, TIFF, PDF, or SVG.
 
 ## Phylogenetic and temporal API
 
-`PhylogeneticAnalyzer` writes FASTA, aligns with MAFFT, trims with trimAL, and
-infers an ML tree using IQ-TREE/ModelFinder with ultrafast bootstrap or
+`PhylogeneticAnalyzer` writes FASTA, aligns with MAFFT, trims with trimAl, and
+infers an ML tree using IQ-TREE 3 / ModelFinder with ultrafast bootstrap or
 FastTree. External command arguments and result paths are returned in a
 serializable `PhylogenyResult`. Setting `trim_required=True` is recommended for
 publication workflows because it prevents silent use of an untrimmed alignment.
@@ -33,10 +33,10 @@ intervals and therefore must not be labeled as Bayesian skyline results.
 and reports raw and normalized unrooted Robinson-Foulds distance. This is useful
 for quantifying whole-genome versus focus-gene topology discordance.
 
-`ETE3TreePlotter` uses ETE3 for topology parsing, rooting, traversal, pruning,
-and node metadata, then renders headlessly with Matplotlib. It provides ML tree,
+`ETE4TreePlotter` uses ETE 4 (`ete4`) for topology parsing, rooting, traversal, pruning,
+and node properties, then renders headlessly with Matplotlib. It provides ML tree,
 time-tree, temporal-signal, and deterministic LTT figures as 600 dpi raster or
-vector output without ETE3's optional Qt interface.
+vector output without requiring a browser or display server.
 
 ## High-level analysis API
 
@@ -110,7 +110,7 @@ vector output without ETE3's optional Qt interface.
 .. autoclass:: codonlens.phylogenetics.PhylogeneticComparator
    :members:
 
-.. autoclass:: codonlens.phylo_visualization.ETE3TreePlotter
+.. autoclass:: codonlens.phylo_visualization.ETE4TreePlotter
    :members:
 ```
 

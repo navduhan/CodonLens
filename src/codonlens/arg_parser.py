@@ -212,7 +212,7 @@ def build_parser(handlers=None):
     phylogeny.add_argument("--model", default="MFP", help="IQ-TREE substitution model or ModelFinder mode.")
     phylogeny.add_argument("--bootstrap", type=int, default=1000, help="Ultrafast bootstrap replicates.")
     phylogeny.add_argument("--threads", type=int, default=1, help="CPU threads passed to external binaries.")
-    phylogeny.add_argument("--no-trim", action="store_true", help="Skip trimAL alignment trimming.")
+    phylogeny.add_argument("--no-trim", action="store_true", help="Skip trimAl alignment trimming.")
     phylogeny.add_argument("--log-level", default="INFO", help="Logging threshold.")
     if "phylogeny" in dispatch:
         phylogeny.set_defaults(handler=dispatch["phylogeny"])

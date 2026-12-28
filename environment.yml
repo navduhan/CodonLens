@@ -20,7 +20,7 @@ dependencies:
   - trimal
   - iqtree
   - fasttree
-  - ete3
   - pip:
+      - ete4>=4.0
       - weasyprint
       - -e .

@@ -475,3 +475,71 @@ def test_identify_optimal_codons_validation_errors() -> None:
     ]
     with pytest.raises(ValueError, match="four"):
         comp.identify_optimal_codons(insufficient, score_key="enc")
+
+
+def test_cluster_sequences_by_identity_and_grouped_lda() -> None:
+    comp = ComparativeAnalyzer()
+    assert comp.cluster_sequences_by_identity([]) == []
+
+    with pytest.raises(ValueError, match="identity_threshold"):
+        comp.cluster_sequences_by_identity(["ATGAAA"], identity_threshold=0.0)
+    with pytest.raises(ValueError, match="identity_threshold"):
+        comp.cluster_sequences_by_identity(["ATGAAA"], identity_threshold=1.05)
+
+    # 153-nt sequence, a 1-mismatch (99.35% identical) outbreak variant, RNA equivalent, and 1-codon indel
+    base_a = "ATG" + ("GCC" * 49) + "AAA"  # 153 nt
+    near_a = "ATG" + ("GCC" * 49) + "AAG"  # 152/153 = 99.35% identity to base_a
+    rna_a = base_a.replace("T", "U").lower()
+    distinct_b = "ATG" + ("TTT" * 49) + "CCC"  # <10% identity to base_a
+    unequal_a = base_a + "GGG"  # 153/156 = 98.08% global identity
+
+    exact_clusters = comp.cluster_sequences_by_identity(
+        [base_a, rna_a, near_a, distinct_b],
+        identity_threshold=1.0,
+    )
+    assert exact_clusters[0] == exact_clusters[1]
+    assert exact_clusters[0] != exact_clusters[2]
+    assert len(set(exact_clusters)) == 3
+
+    clustered_98 = comp.cluster_sequences_by_identity(
+        [base_a, rna_a, near_a, unequal_a, distinct_b],
+        identity_threshold=0.98,
+    )
+    assert clustered_98[0] == clustered_98[1] == clustered_98[2] == clustered_98[3]
+    assert clustered_98[4] != clustered_98[0]
+
+    # Verify repeated_grouped_discriminant keeps 99%-identical mutant pairs fold-disjoint
+    seqs: list[str] = []
+    labels: list[str] = []
+    matrix: list[list[float]] = []
+    motifs = ("GCC", "GCT", "GCA", "GCG", "TTC", "TTT")
+    for cls_idx, cls_name in enumerate(("clade_A", "clade_B")):
+        for grp_idx in range(4):
+            # Create 6 distinct founder sequences (4 per class) well below 90% pairwise identity
+            founder = "ATG" + (motifs[(cls_idx * 3 + grp_idx) % len(motifs)] * (20 + grp_idx * 4))
+            if cls_idx == 1:
+                founder = founder.replace("G", "A").replace("C", "T")
+            mutant = founder[:-1] + ("C" if founder[-1] != "C" else "G")
+            for s_idx, seq_val in enumerate((founder, mutant)):
+                seqs.append(seq_val)
+                labels.append(cls_name)
+                offset = 0.05 * grp_idx + 0.01 * s_idx
+                base_feat = 1.0 if cls_idx == 0 else -1.0
+                matrix.append([base_feat + offset, -base_feat + offset, 0.5 * base_feat + offset])
+
+    res = comp.repeated_grouped_discriminant(
+        matrix,
+        labels,
+        sequences=seqs,
+        identity_threshold=0.95,
+        folds=3,
+        repeats=3,
+        random_seed=7,
+    )
+    assert res["identity_threshold"] == pytest.approx(0.95)
+    assert res["unique_group_count"] == 8
+    for fold_row in res["fold_results"]:
+        assert not (set(fold_row["train_groups"]) & set(fold_row["test_groups"]))
+
+    with pytest.raises(ValueError, match="Either groups or sequences"):
+        comp.repeated_grouped_discriminant(matrix, labels)

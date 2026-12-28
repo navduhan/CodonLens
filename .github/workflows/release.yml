@@ -1,4 +1,4 @@
-name: Publish release
+name: Build release distributions
 
 on:
   release:
@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Git tag to build and publish
+        description: Git tag to build
         required: true
         default: v1.0.0
         type: string
@@ -21,12 +21,12 @@ jobs:
 
     steps:
       - name: Check out release tag
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.event.release.tag_name }}
 
       - name: Set up Python
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
@@ -36,30 +36,10 @@ jobs:
           python -m build
           python -m twine check dist/*
 
-      - name: Upload distributions for publishing
+      - name: Upload release distributions
         uses: actions/upload-artifact@v7
         with:
           name: python-distributions
           path: dist/
           if-no-files-found: error
-          retention-days: 7
-
-  publish:
-    name: Publish to PyPI
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: pypi
-      url: https://pypi.org/project/CodonLens/
-    permissions:
-      id-token: write
-
-    steps:
-      - name: Download distributions
-        uses: actions/download-artifact@v8
-        with:
-          name: python-distributions
-          path: dist/
-
-      - name: Publish distributions with attestations
-        uses: pypa/gh-action-pypi-publish@release/v1
+          retention-days: 30

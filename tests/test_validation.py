@@ -67,3 +67,28 @@ def test_non_standard_genetic_codes_validation() -> None:
     bact_validator = SequenceValidator(ValidationConfig(genetic_code=11))
     bact_report = bact_validator.validate(SequenceRecord("bact_cds", "GTGGCTTAA"))
     assert bact_report.is_valid
+
+
+def test_all_bundled_ncbi_genetic_codes_load_without_biopython_and_match_registry() -> None:
+    from codonlens.genetic_code import _NCBI_GENETIC_CODES, GeneticCode
+
+    # All 27 standard NCBI tables load directly from bundled stdlib definitions
+    for table_id in sorted(_NCBI_GENETIC_CODES):
+        code = GeneticCode.from_ncbi(table_id)
+        assert code.table_id == table_id
+        assert len(code.forward_table) == 64
+        assert code.start_codons
+        assert code.stop_codons
+
+    CodonTable = pytest.importorskip("Bio.Data.CodonTable")
+    ncbi_ids = sorted(tid for tid in CodonTable.unambiguous_dna_by_id if isinstance(tid, int))
+    assert ncbi_ids == sorted(_NCBI_GENETIC_CODES)
+    for table_id in ncbi_ids:
+        bundled = GeneticCode.from_ncbi(table_id)
+        source = CodonTable.unambiguous_dna_by_id[table_id]
+        expected_table = dict(source.forward_table)
+        expected_table.update({codon: "*" for codon in source.stop_codons})
+        assert bundled.name == source.names[0]
+        assert bundled.forward_table == expected_table
+        assert bundled.start_codons == frozenset(source.start_codons)
+        assert bundled.stop_codons == frozenset(source.stop_codons)

@@ -5,9 +5,9 @@
 Multiple-sequence alignment, maximum-likelihood phylogenetic inference, root-to-tip
 temporal clock diagnostics, and Robinson-Foulds topology comparisons.
 
-Wraps MAFFT (nucleotide, codon-threaded, or protein space), trimAL filtering, and
-IQ-TREE 2 / FastTree tree reconstruction, alongside O(N^2) tree-traversal root-to-tip
-regression with clade-stratified date-randomization permutations via ETE3.
+Wraps MAFFT (nucleotide, codon-threaded, or protein space), trimAl filtering, and
+IQ-TREE 3 / FastTree tree reconstruction, alongside O(N^2) tree-traversal root-to-tip
+regression with clade-stratified date-randomization permutations via ETE 4.
 """
 
 import math
@@ -92,7 +92,7 @@ class TemporalSignalResult:
 
 class PhylogeneticAnalyzer:
     """
-    Coordinate MAFFT alignment, codon back-threading, trimAL filtering, and IQ-TREE / FastTree runs.
+    Coordinate MAFFT alignment, codon back-threading, trimAl filtering, and IQ-TREE 3 / FastTree runs.
     """
 
     def __init__(
@@ -104,7 +104,13 @@ class PhylogeneticAnalyzer:
         trimal: str = "trimal",
     ):
         self.mafft = mafft
-        self.iqtree = iqtree or shutil.which("iqtree2") or shutil.which("iqtree") or "iqtree2"
+        self.iqtree = (
+            iqtree
+            or shutil.which("iqtree3")
+            or shutil.which("iqtree2")
+            or shutil.which("iqtree")
+            or "iqtree"
+        )
         self.fasttree = (
             fasttree or shutil.which("FastTree") or shutil.which("fasttree") or "FastTree"
         )
@@ -229,7 +235,7 @@ class PhylogeneticAnalyzer:
         required: bool = False,
     ) -> tuple[Path, list[str] | None]:
         """
-        Filter alignment columns with trimAL, or copy unchanged if optional and trimAL is absent.
+        Filter alignment columns with trimAl, or copy unchanged if optional and trimAl is absent.
 
         Args:
             alignment (str | Path): Path to the input alignment.
@@ -270,7 +276,7 @@ class PhylogeneticAnalyzer:
         threads: int = 1,
     ) -> tuple[Path, str | None, list[str]]:
         """
-        Reconstruct a maximum-likelihood phylogeny via IQ-TREE 2 or FastTree.
+        Reconstruct a maximum-likelihood phylogeny via IQ-TREE 3 (or IQ-TREE 2) or FastTree.
 
         Args:
             alignment (str | Path): Path to the aligned input FASTA.
@@ -492,7 +498,7 @@ class PhylogeneticAnalyzer:
         threads: int = 1,
     ) -> PhylogenyResult:
         """
-        Execute FASTA staging, alignment, optional trimAL filtering, and ML tree inference.
+        Execute FASTA staging, alignment, optional trimAl filtering, and ML tree inference.
 
         Args:
             records (Iterable[SequenceRecord]): Sequence records forming the input dataset.
@@ -595,60 +601,69 @@ class TemporalAnalyzer:
     """
 
     @staticmethod
-    def _import_ete3() -> Any:
+    def _import_ete4() -> Any:
         """
-        Import ETE3 Tree with Python >= 3.13 cgi compatibility shim.
+        Import ETE 4 Tree lazily when phylogenetic tree manipulation is requested.
         """
 
-        import sys
-        import types
-
-        if "cgi" not in sys.modules:
-            dummy_cgi = types.ModuleType("cgi")
-
-            def _escape(text: str, quote: bool = True) -> str:
-                return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-            dummy_cgi.escape = _escape  # type: ignore[attr-defined]
-            sys.modules["cgi"] = dummy_cgi
-
-        from ete3 import Tree
+        from ete4 import Tree
 
         return Tree
+
+    @staticmethod
+    def _set_outgroup_safe(tree: Any, outgroup: Any) -> None:
+        """
+        Re-root an ETE 4 tree while reconciling unequal support values across a bifurcating root.
+        """
+
+        if outgroup is None or outgroup is tree or getattr(outgroup, "is_root", False):
+            return
+        if len(tree.children) == 2 and tree.children[0].support != tree.children[1].support:
+            supports = [child.support for child in tree.children if child.support is not None]
+            merged = max(supports) if supports else None
+            tree.children[0].support = merged
+            tree.children[1].support = merged
+        tree.set_outgroup(outgroup)
 
     @classmethod
     def load_tree(cls, tree: str | Path | Any, *, midpoint_root: bool = True) -> Any:
         """
-        Load or deep-copy an ETE3 tree and optionally root at the midpoint outgroup.
+        Load or deep-copy an ETE 4 tree and optionally root at the midpoint outgroup.
 
         Args:
-            tree (str | Path | Any): Newick file path, Newick string, or an existing ETE3 tree object.
+            tree (str | Path | Any): Newick file path, Newick string, or an existing ETE 4 tree object.
             midpoint_root (bool): Whether to re-root the tree at its midpoint. Defaults to True.
 
         Returns:
-            Any: Loaded ETE3 tree, deep-copied when an existing tree object was supplied.
+            Any: Loaded ETE 4 tree, deep-copied when an existing tree object was supplied.
         """
 
         try:
-            Tree = cls._import_ete3()
+            Tree = cls._import_ete4()
         except (ImportError, ModuleNotFoundError) as exc:
             raise OptionalDependencyError(
-                "Temporal phylogenetics requires ete3; install the 'phylo' extra."
+                "Temporal phylogenetics requires ete4; install the 'phylo' extra."
             ) from exc
 
         tree_object: Any = tree
         if hasattr(tree_object, "traverse"):
-            loaded = tree_object.copy(method="deepcopy")
+            loaded = tree_object.copy("deepcopy")
         else:
+            if isinstance(tree, Path) or (
+                isinstance(tree, str) and "(" not in tree and Path(tree).is_file()
+            ):
+                newick_text = Path(tree).read_text(encoding="utf-8").strip()
+            else:
+                newick_text = str(tree).strip()
             try:
-                loaded = Tree(str(tree), format=0)
+                loaded = Tree(newick_text, parser=0)
             except Exception:
-                loaded = Tree(str(tree), format=1)
+                loaded = Tree(newick_text, parser=1)
 
         if midpoint_root and len(loaded) > 2:
             outgroup = loaded.get_midpoint_outgroup()
             if outgroup is not None:
-                loaded.set_outgroup(outgroup)
+                cls._set_outgroup_safe(loaded, outgroup)
         return loaded
 
     def temporal_signal(
@@ -667,7 +682,7 @@ class TemporalAnalyzer:
         branch-root optimization and optional clade-stratified date permutations.
 
         Args:
-            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE 4 tree object.
             sample_dates (Mapping[str, float | int]): Decimal sampling year keyed by tip name.
             strata (Mapping[str, Any] | None): Clade or genotype label per tip, constraining permutations to
                 within-stratum date shuffles. None permutes globally.
@@ -686,7 +701,7 @@ class TemporalAnalyzer:
         loaded = self.load_tree(tree, midpoint_root=False)
         usable = {
             leaf.name: float(sample_dates[leaf.name])
-            for leaf in loaded.iter_leaves()
+            for leaf in loaded.leaves()
             if leaf.name in sample_dates and math.isfinite(float(sample_dates[leaf.name]))
         }
         if len(usable) < 3 or len(set(usable.values())) < 2:
@@ -708,23 +723,24 @@ class TemporalAnalyzer:
         ordered_usable = list(usable)
         depth: dict[Any, float] = {loaded: 0.0}
         for node in loaded.traverse("preorder"):
-            if not node.is_root():
-                depth[node] = depth[node.up] + float(node.dist)
+            if not node.is_root:
+                depth[node] = depth[node.up] + float(node.dist or 0.0)
 
-        leaf_nodes = {leaf.name: leaf for leaf in loaded.iter_leaves() if leaf.name in usable}
+        leaf_nodes = {leaf.name: leaf for leaf in loaded.leaves() if leaf.name in usable}
         root_distances = {name: depth[leaf_nodes[name]] for name in ordered_usable}
         candidates: list[tuple[str, list[str] | None, dict[str, float]]] = [
             ("current", None, root_distances)
         ]
 
         if midpoint_root and len(loaded) > 2:
-            midpoint_tree = loaded.copy(method="deepcopy")
+            midpoint_tree = loaded.copy("deepcopy")
             outgroup = midpoint_tree.get_midpoint_outgroup()
-            if outgroup is not None:
-                leaves = [leaf.name for leaf in outgroup.iter_leaves()]
-                midpoint_tree.set_outgroup(outgroup)
+            if outgroup is not None and outgroup is not midpoint_tree and not outgroup.is_root:
+                leaves = [leaf.name for leaf in outgroup.leaves()]
+                self._set_outgroup_safe(midpoint_tree, outgroup)
                 midpoint_distances = {
-                    name: float(midpoint_tree.get_distance(name)) for name in ordered_usable
+                    name: float(midpoint_tree.get_distance(midpoint_tree, name))
+                    for name in ordered_usable
                 }
                 candidates.append(("midpoint", leaves, midpoint_distances))
 
@@ -734,7 +750,7 @@ class TemporalAnalyzer:
             subtree_usable_indices: dict[Any, list[int]] = {}
 
             for node in loaded.traverse("postorder"):
-                if node.is_leaf():
+                if node.is_leaf:
                     all_leaf_names[node] = [node.name]
                     subtree_usable_indices[node] = (
                         [name_to_idx[node.name]] if node.name in name_to_idx else []
@@ -752,9 +768,9 @@ class TemporalAnalyzer:
                 loaded: [root_distances[name] for name in ordered_usable]
             }
             for node in loaded.traverse("preorder"):
-                if node.is_root():
+                if node.is_root:
                     continue
-                branch_length = float(node.dist)
+                branch_length = float(node.dist or 0.0)
                 current = [dist + branch_length for dist in node_dists[node.up]]
                 for leaf_idx in subtree_usable_indices[node]:
                     current[leaf_idx] -= 2.0 * branch_length
@@ -763,7 +779,7 @@ class TemporalAnalyzer:
             root_children = loaded.children
             bifurcating_root = len(root_children) == 2
             for index, node in enumerate(loaded.traverse("preorder")):
-                if node.is_root():
+                if node.is_root:
                     continue
                 if bifurcating_root and node.up is loaded:
                     partner = root_children[1] if root_children[0] is node else root_children[0]
@@ -804,14 +820,16 @@ class TemporalAnalyzer:
 
         _, rooting, outgroup_leaves, regression, distances = max(evaluated, key=lambda item: item[0])
         if rooting.startswith("optimized_branch_") and outgroup_leaves:
-            winning_tree = loaded.copy(method="deepcopy")
+            winning_tree = loaded.copy("deepcopy")
             winning_outgroup = (
-                winning_tree & outgroup_leaves[0]
+                winning_tree[outgroup_leaves[0]]
                 if len(outgroup_leaves) == 1
-                else winning_tree.get_common_ancestor(*outgroup_leaves)
+                else winning_tree.common_ancestor(*outgroup_leaves)
             )
-            winning_tree.set_outgroup(winning_outgroup)
-            distances = {name: float(winning_tree.get_distance(name)) for name in ordered_usable}
+            self._set_outgroup_safe(winning_tree, winning_outgroup)
+            distances = {
+                name: float(winning_tree.get_distance(winning_tree, name)) for name in ordered_usable
+            }
             regression = linregress(usable_dates, [distances[name] for name in ordered_usable])
 
         if not math.isfinite(regression.slope) or regression.slope <= 0:
@@ -908,46 +926,46 @@ class TemporalAnalyzer:
         midpoint_root: bool = True,
     ) -> Any:
         """
-        Assign strict-clock calendar dates to internal and terminal nodes of an ETE3 tree.
+        Assign strict-clock calendar dates to internal and terminal nodes of an ETE 4 tree.
 
         Args:
-            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE 4 tree object.
             signal (TemporalSignalResult): Fitted temporal signal supplying the clock rate and root date.
             midpoint_root (bool): Whether to midpoint-root before dating. Defaults to True.
 
         Returns:
-            Any: ETE3 tree whose nodes carry strict-clock calendar dates.
+            Any: ETE 4 tree whose nodes carry strict-clock calendar dates in node.props.
         """
 
         loaded = self.load_tree(tree, midpoint_root=False)
         if signal.outgroup_leaves:
             outgroup = (
-                loaded & signal.outgroup_leaves[0]
+                loaded[signal.outgroup_leaves[0]]
                 if len(signal.outgroup_leaves) == 1
-                else loaded.get_common_ancestor(*signal.outgroup_leaves)
+                else loaded.common_ancestor(*signal.outgroup_leaves)
             )
-            loaded.set_outgroup(outgroup)
+            self._set_outgroup_safe(loaded, outgroup)
         elif midpoint_root:
             outgroup = loaded.get_midpoint_outgroup()
             if outgroup is not None:
-                loaded.set_outgroup(outgroup)
+                self._set_outgroup_safe(loaded, outgroup)
 
         for node in loaded.traverse("preorder"):
-            distance = float(loaded.get_distance(node))
+            distance = float(loaded.get_distance(loaded, node))
             fitted_date = signal.root_date + distance / signal.rate
-            node.add_feature("calendar_date", fitted_date)
-            if node.is_leaf() and node.name in signal.sample_dates:
-                node.add_feature("observed_date", signal.sample_dates[node.name])
-                node.add_feature("fitted_date", fitted_date)
-                node.calendar_date = signal.sample_dates[node.name]
+            node.add_prop("calendar_date", fitted_date)
+            if node.is_leaf and node.name in signal.sample_dates:
+                node.add_prop("observed_date", signal.sample_dates[node.name])
+                node.add_prop("fitted_date", fitted_date)
+                node.props["calendar_date"] = signal.sample_dates[node.name]
 
         epsilon = 1e-6
         for node in loaded.traverse("postorder"):
-            if not node.is_leaf():
+            if not node.is_leaf:
                 latest_allowed = (
-                    min(float(child.calendar_date) for child in node.children) - epsilon
+                    min(float(child.props["calendar_date"]) for child in node.children) - epsilon
                 )
-                node.calendar_date = min(float(node.calendar_date), latest_allowed)
+                node.props["calendar_date"] = min(float(node.props["calendar_date"]), latest_allowed)
         return loaded
 
     @staticmethod
@@ -956,7 +974,7 @@ class TemporalAnalyzer:
         Count active phylogenetic branches across an evenly spaced calendar-year grid.
 
         Args:
-            tree (Any): Dated ETE3 tree to traverse.
+            tree (Any): Dated ETE 4 tree to traverse.
             points (int): Number of evenly spaced grid points across the tree's time span. Defaults to 200.
 
         Returns:
@@ -965,12 +983,12 @@ class TemporalAnalyzer:
 
         if points < 2:
             raise ValueError("points must be at least two.")
-        nodes = [node for node in tree.traverse() if not node.is_root()]
-        if not nodes or any(not hasattr(node, "calendar_date") for node in tree.traverse()):
+        nodes = [node for node in tree.traverse() if not node.is_root]
+        if not nodes or any("calendar_date" not in node.props for node in tree.traverse()):
             raise ValueError("Every tree node must contain a calendar_date feature.")
 
-        start = float(tree.calendar_date)
-        end = max(float(node.calendar_date) for node in tree.iter_leaves())
+        start = float(tree.props["calendar_date"])
+        end = max(float(node.props["calendar_date"]) for node in tree.leaves())
         if end <= start:
             raise ValueError("Dated tree must span a positive calendar interval.")
 
@@ -981,7 +999,9 @@ class TemporalAnalyzer:
                 sum(
                     1
                     for node in nodes
-                    if float(node.up.calendar_date) <= t_val <= float(node.calendar_date)
+                    if float(node.up.props["calendar_date"])
+                    <= t_val
+                    <= float(node.props["calendar_date"])
                 )
             )
             for t_val in times
@@ -999,7 +1019,7 @@ class PhylogeneticComparator:
         Compute unrooted Robinson-Foulds distance after pruning both trees to shared tips.
 
         Args:
-            first (str | Path | Any): First tree as a Newick path, Newick string, or ETE3 tree.
+            first (str | Path | Any): First tree as a Newick path, Newick string, or ETE 4 tree.
             second (str | Path | Any): Second tree in any of the same forms.
 
         Returns:
@@ -1010,7 +1030,7 @@ class PhylogeneticComparator:
         loader = TemporalAnalyzer()
         first_tree = loader.load_tree(first, midpoint_root=False)
         second_tree = loader.load_tree(second, midpoint_root=False)
-        shared = sorted(set(first_tree.get_leaf_names()) & set(second_tree.get_leaf_names()))
+        shared = sorted(set(first_tree.leaf_names()) & set(second_tree.leaf_names()))
         if len(shared) < 4:
             raise ValueError("Robinson-Foulds comparison requires at least four shared tips.")
 

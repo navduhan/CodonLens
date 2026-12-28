@@ -7,24 +7,14 @@ from __future__ import annotations
 
 import shutil
 import sys
-import types
 from pathlib import Path
 from typing import Any
-
-if "cgi" not in sys.modules:
-    dummy_cgi = types.ModuleType("cgi")
-
-    def _escape(text: str, quote: bool = True) -> str:
-        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-    setattr(dummy_cgi, "escape", _escape)  # noqa: B010
-    sys.modules["cgi"] = dummy_cgi
 
 import pytest
 
 from codonlens.exceptions import OptionalDependencyError
 from codonlens.models import SequenceRecord
-from codonlens.phylo_visualization import ETE3TreePlotter
+from codonlens.phylo_visualization import ETE4TreePlotter
 from codonlens.phylogenetics import (
     PhylogeneticAnalyzer,
     PhylogeneticComparator,
@@ -240,8 +230,8 @@ def test_infer_tree_and_run_orchestration(tmp_path: Path, monkeypatch: pytest.Mo
         analyzer.run(nt_records, tmp_path / "bad", align_mode="invalid")  # type: ignore[arg-type]
 
 
-def test_temporal_signal_optimize_root_matches_ete3_set_outgroup_and_strata() -> None:
-    ete3 = pytest.importorskip("ete3")
+def test_temporal_signal_optimize_root_matches_ete4_set_outgroup_and_strata() -> None:
+    ete4 = pytest.importorskip("ete4")
     scipy_stats = pytest.importorskip("scipy.stats")
 
     # Rooted intentionally on a poor branch so optimize_root must discover the clock root
@@ -263,25 +253,25 @@ def test_temporal_signal_optimize_root_matches_ete3_set_outgroup_and_strata() ->
     assert signal.permutation_p_value is not None
     assert "rate" in signal.to_dict()
 
-    # Brute-force reference via ETE3 deepcopy + set_outgroup on every branch
-    base_tree = ete3.Tree(newick, format=0)
+    # Brute-force reference via ETE 4 deepcopy + set_outgroup on every branch
+    base_tree = ete4.Tree(newick, parser=0)
     ordered = list(dates)
     date_vals = [dates[name] for name in ordered]
     brute_candidates: list[tuple[float, list[str] | None, Any, dict[str, float]]] = []
 
-    curr_dists = {name: float(base_tree.get_distance(name)) for name in ordered}
+    curr_dists = {name: float(base_tree.get_distance(base_tree, name)) for name in ordered}
     curr_reg = scipy_stats.linregress(date_vals, [curr_dists[name] for name in ordered])
     if curr_reg.slope > 0 and (-curr_reg.intercept / curr_reg.slope) <= min(date_vals):
         brute_candidates.append((float(curr_reg.rvalue**2), None, curr_reg, curr_dists))
 
     for node in base_tree.traverse("preorder"):
-        if node.is_root():
+        if node.is_root:
             continue
-        leaves = [leaf.name for leaf in node.iter_leaves()]
-        copied = base_tree.copy(method="deepcopy")
-        target = copied & leaves[0] if len(leaves) == 1 else copied.get_common_ancestor(*leaves)
-        copied.set_outgroup(target)
-        dists = {name: float(copied.get_distance(name)) for name in ordered}
+        leaves = [leaf.name for leaf in node.leaves()]
+        copied = base_tree.copy("deepcopy")
+        target = copied[leaves[0]] if len(leaves) == 1 else copied.common_ancestor(*leaves)
+        TemporalAnalyzer._set_outgroup_safe(copied, target)
+        dists = {name: float(copied.get_distance(copied, name)) for name in ordered}
         reg = scipy_stats.linregress(date_vals, [dists[name] for name in ordered])
         if reg.slope > 0 and (-reg.intercept / reg.slope) <= min(date_vals):
             brute_candidates.append((float(reg.rvalue**2), leaves, reg, dists))
@@ -296,8 +286,8 @@ def test_temporal_signal_optimize_root_matches_ete3_set_outgroup_and_strata() ->
 
     dated = analyzer.date_tree(newick, signal, midpoint_root=False)
     for node in dated.traverse():
-        if not node.is_root():
-            assert float(node.up.calendar_date) < float(node.calendar_date)
+        if not node.is_root:
+            assert float(node.up.props["calendar_date"]) < float(node.props["calendar_date"])
 
     trajectory = analyzer.lineage_through_time(dated, points=25)
     assert len(trajectory["time"]) == 25
@@ -305,7 +295,7 @@ def test_temporal_signal_optimize_root_matches_ete3_set_outgroup_and_strata() ->
 
 
 def test_temporal_analyzer_validation_and_optional_dependency_errors(monkeypatch: pytest.MonkeyPatch) -> None:
-    pytest.importorskip("ete3")
+    pytest.importorskip("ete4")
     pytest.importorskip("scipy")
     analyzer = TemporalAnalyzer()
 
@@ -329,16 +319,16 @@ def test_temporal_analyzer_validation_and_optional_dependency_errors(monkeypatch
     with pytest.raises(ValueError, match="calendar_date"):
         analyzer.lineage_through_time(undated, points=10)
 
-    def missing_ete3() -> object:
-        raise ImportError("No module named ete3")
+    def missing_ete4() -> object:
+        raise ImportError("No module named ete4")
 
-    monkeypatch.setattr(TemporalAnalyzer, "_import_ete3", staticmethod(missing_ete3))
-    with pytest.raises(OptionalDependencyError, match="ete3"):
+    monkeypatch.setattr(TemporalAnalyzer, "_import_ete4", staticmethod(missing_ete4))
+    with pytest.raises(OptionalDependencyError, match="ete4"):
         TemporalAnalyzer.load_tree("((a:0.1,b:0.2):0.1,c:0.3);")
 
 
 def test_robinson_foulds_prunes_shared_tips_and_checks_minimum_tips() -> None:
-    pytest.importorskip("ete3")
+    pytest.importorskip("ete4")
     comparator = PhylogeneticComparator()
 
     tree_1 = "(((a:0.1,b:0.1):0.2,(c:0.1,d:0.1):0.2):0.1,extra_1:0.3);"
@@ -358,10 +348,10 @@ def test_robinson_foulds_prunes_shared_tips_and_checks_minimum_tips() -> None:
         comparator.robinson_foulds("((a:0.1,b:0.1):0.1,c:0.2);", "((a:0.1,b:0.1):0.1,c:0.2);")
 
 
-def test_ete3_tree_plotter_renders_figures_and_preserves_global_rcparams(
+def test_ete4_tree_plotter_renders_figures_and_preserves_global_rcparams(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    pytest.importorskip("ete3")
+    pytest.importorskip("ete4")
     mpl = pytest.importorskip("matplotlib")
     import matplotlib.pyplot as plt
 
@@ -379,7 +369,7 @@ def test_ete3_tree_plotter_renders_figures_and_preserves_global_rcparams(
         dated = temporal.date_tree(newick, signal)
         ltt = temporal.lineage_through_time(dated, points=30)
 
-        plotter = ETE3TreePlotter()
+        plotter = ETE4TreePlotter()
         ml_fig = plotter.tree(newick, groups=groups, align_tip_labels=True)
         unaligned_fig = plotter.tree(newick, groups=None, align_tip_labels=False, show_support=False)
         time_fig = plotter.tree(dated, groups=groups, time_scaled=True)
@@ -401,18 +391,18 @@ def test_ete3_tree_plotter_renders_figures_and_preserves_global_rcparams(
         mpl.rcParams["pdf.fonttype"] = original_pdf_fonttype
 
     with pytest.raises(ValueError, match="invalid"):
-        ETE3TreePlotter().lineage_through_time({"A": {"time": [1, 2], "lineages": [1]}})
+        ETE4TreePlotter().lineage_through_time({"A": {"time": [1, 2], "lineages": [1]}})
     with pytest.raises(ValueError, match="At least one trajectory"):
-        ETE3TreePlotter().lineage_through_time({})
+        ETE4TreePlotter().lineage_through_time({})
     with pytest.raises(ValueError, match="positive"):
-        ETE3TreePlotter().tree("((a:0.1,b:0.2):0.1,c:0.3);", tip_font_size=0)
+        ETE4TreePlotter().tree("((a:0.1,b:0.2):0.1,c:0.3);", tip_font_size=0)
     with pytest.raises(ValueError, match="calendar_date"):
-        ETE3TreePlotter().tree("((a:0.1,b:0.2):0.1,c:0.3);", time_scaled=True)
+        ETE4TreePlotter().tree("((a:0.1,b:0.2):0.1,c:0.3);", time_scaled=True)
 
     monkeypatch.setattr(
-        ETE3TreePlotter,
-        "_import_ete3",
-        staticmethod(lambda: (_ for _ in ()).throw(ImportError("no ete3"))),
+        ETE4TreePlotter,
+        "_import_ete4",
+        staticmethod(lambda: (_ for _ in ()).throw(ImportError("no ete4"))),
     )
-    with pytest.raises(OptionalDependencyError, match="ete3"):
-        ETE3TreePlotter().tree("((a:0.1,b:0.2):0.1,c:0.3);")
+    with pytest.raises(OptionalDependencyError, match="ete4"):
+        ETE4TreePlotter().tree("((a:0.1,b:0.2):0.1,c:0.3);")

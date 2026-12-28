@@ -11,8 +11,10 @@ sliding-window CAI), multi-host comparisons, and boundary-safe multi-CDS pooling
 """
 
 import hashlib
+import multiprocessing
 import pickle
 import platform
+import sys
 from concurrent.futures import BrokenExecutor, ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -456,13 +458,21 @@ class CodonAnalyzer:
             raise ValueError("threads must be a positive integer.")
 
         if effective_threads > 1 and len(records) >= 4:
+            mp_context = (
+                multiprocessing.get_context("forkserver")
+                if sys.platform.startswith("linux")
+                and "forkserver" in multiprocessing.get_all_start_methods()
+                else None
+            )
+            chunksize = max(1, min(64, len(records) // (effective_threads * 4)))
             try:
                 with ProcessPoolExecutor(
                     max_workers=effective_threads,
+                    mp_context=mp_context,
                     initializer=_init_analyzer_worker,
                     initargs=(self.config, self.reference, self.hosts),
                 ) as executor:
-                    return list(executor.map(_analyze_record_worker, records))
+                    return list(executor.map(_analyze_record_worker, records, chunksize=chunksize))
             except (
                 PermissionError,
                 OSError,

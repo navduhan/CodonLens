@@ -31,11 +31,11 @@ codonlens analyze coding_sequences.fasta \
 ```
 
 PNG, PDF, SVG and TIFF figures use Matplotlib only and are the default. Install the plotting dependency with
-`python -m pip install "CodonLens[plot]"`.
+`python -m pip install "CodonLens[plot] @ git+https://github.com/navduhan/CodonLens.git"`.
 
 Interactive HTML is optional and useful for hovering, zooming and inspecting
 large datasets. Install it with `python -m pip install
-"CodonLens[interactive]"`, then request `--plot-formats html` or
+"CodonLens[interactive] @ git+https://github.com/navduhan/CodonLens.git"`, then request `--plot-formats html` or
 `--plot-formats png,html`. Plotly JavaScript is embedded in each output file,
 so viewing does not require internet access. Kaleido and Chrome automation are
 not required.
@@ -164,7 +164,7 @@ Here, `--group-key genotype` colors or groups tree tips using the genotype
 column in `metadata.csv`. Records without that field are displayed as
 `Unknown`; tree clustering by itself does not create genotype labels.
 
-Publication mode requires trimAL unless `--no-trim` is explicitly selected. CodonLens reports missing executables and does not silently substitute an alternative method.
+Publication mode requires trimAl unless `--no-trim` is explicitly selected. CodonLens reports missing executables and does not silently substitute an alternative method.
 
 ## Optimize or harmonize a coding sequence
 

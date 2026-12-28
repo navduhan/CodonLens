@@ -12,16 +12,16 @@ Every output records validation diagnostics, translation-table resolution, refer
 
 ## Installation
 
-Install the zero-dependency core analysis library and CLI from PyPI:
+Install the zero-dependency core analysis library and CLI from GitHub:
 
 ```bash
-python -m pip install CodonLens
+python -m pip install git+https://github.com/navduhan/CodonLens.git
 ```
 
 Install all optional scientific, plotting, and phylogenetic Python dependencies:
 
 ```bash
-python -m pip install "CodonLens[all]"
+python -m pip install "CodonLens[all] @ git+https://github.com/navduhan/CodonLens.git"
 ```
 
 For local development:
@@ -32,7 +32,7 @@ cd CodonLens
 python -m pip install --editable ".[dev,all]"
 ```
 
-Phylogenetic workflows invoke `mafft`, `trimal`, `iqtree`, or `fasttree` on `PATH`; `environment.yml` installs those external binaries together with `CodonLens`.
+Phylogenetic workflows invoke `mafft`, `trimal`, `iqtree3` (or `iqtree`), or `fasttree` on `PATH`; `environment.yml` installs those external binaries together with `CodonLens`.
 
 ```{toctree}
 :maxdepth: 2
@@ -57,6 +57,5 @@ api
 - **Author:** Naveen Duhan
 - **Version:** 1.0.0
 - **License:** MIT
-- **PyPI:** [pypi.org/project/CodonLens](https://pypi.org/project/CodonLens/)
 - **Source code:** [github.com/navduhan/CodonLens](https://github.com/navduhan/CodonLens)
 - **Issue tracker:** [GitHub Issues](https://github.com/navduhan/CodonLens/issues)

@@ -4,9 +4,9 @@
 """
 NCBI translation-table representation and synonymous codon-family partitions.
 
-Standard genetic code 1 is bundled directly with zero external dependencies, while
-non-standard NCBI tables (mitochondrial, plastid, mycoplasma, ciliate, and others)
-are resolved from Biopython's codon-table registry when installed.
+All 27 standard NCBI translation tables (tables 1-33, covering nuclear, vertebrate and
+invertebrate mitochondrial, plastid/bacterial, alternative yeast, ciliate, and protist
+codes) are bundled directly with zero external dependencies.
 """
 
 from dataclasses import dataclass
@@ -24,6 +24,81 @@ STANDARD_FORWARD_TABLE = {
         _AMINO_ACIDS,
         strict=True,
     )
+}
+
+# Standard NCBI genetic codes: table_id -> (name, codon_overrides_vs_table_1, start_codons)
+_NCBI_GENETIC_CODES: dict[int, tuple[str, dict[str, str], tuple[str, ...]]] = {
+    1: ("Standard", {}, ("ATG", "CTG", "TTG")),
+    2: (
+        "Vertebrate Mitochondrial",
+        {"AGA": "*", "AGG": "*", "ATA": "M", "TGA": "W"},
+        ("ATA", "ATC", "ATG", "ATT", "GTG"),
+    ),
+    3: (
+        "Yeast Mitochondrial",
+        {"ATA": "M", "CTA": "T", "CTC": "T", "CTG": "T", "CTT": "T", "TGA": "W"},
+        ("ATA", "ATG", "GTG"),
+    ),
+    4: (
+        "Mold Mitochondrial",
+        {"TGA": "W"},
+        ("ATA", "ATC", "ATG", "ATT", "CTG", "GTG", "TTA", "TTG"),
+    ),
+    5: (
+        "Invertebrate Mitochondrial",
+        {"AGA": "S", "AGG": "S", "ATA": "M", "TGA": "W"},
+        ("ATA", "ATC", "ATG", "ATT", "GTG", "TTG"),
+    ),
+    6: ("Ciliate Nuclear", {"TAA": "Q", "TAG": "Q"}, ("ATG",)),
+    9: (
+        "Echinoderm Mitochondrial",
+        {"AAA": "N", "AGA": "S", "AGG": "S", "TGA": "W"},
+        ("ATG", "GTG"),
+    ),
+    10: ("Euplotid Nuclear", {"TGA": "C"}, ("ATG",)),
+    11: ("Bacterial", {}, ("ATA", "ATC", "ATG", "ATT", "CTG", "GTG", "TTG")),
+    12: ("Alternative Yeast Nuclear", {"CTG": "S"}, ("ATG", "CTG")),
+    13: (
+        "Ascidian Mitochondrial",
+        {"AGA": "G", "AGG": "G", "ATA": "M", "TGA": "W"},
+        ("ATA", "ATG", "GTG", "TTG"),
+    ),
+    14: (
+        "Alternative Flatworm Mitochondrial",
+        {"AAA": "N", "AGA": "S", "AGG": "S", "TAA": "Y", "TGA": "W"},
+        ("ATG",),
+    ),
+    15: ("Blepharisma Macronuclear", {"TAG": "Q"}, ("ATG",)),
+    16: ("Chlorophycean Mitochondrial", {"TAG": "L"}, ("ATG",)),
+    21: (
+        "Trematode Mitochondrial",
+        {"AAA": "N", "AGA": "S", "AGG": "S", "ATA": "M", "TGA": "W"},
+        ("ATG", "GTG"),
+    ),
+    22: ("Scenedesmus obliquus Mitochondrial", {"TAG": "L", "TCA": "*"}, ("ATG",)),
+    23: ("Thraustochytrium Mitochondrial", {"TTA": "*"}, ("ATG", "ATT", "GTG")),
+    24: (
+        "Pterobranchia Mitochondrial",
+        {"AGA": "S", "AGG": "K", "TGA": "W"},
+        ("ATG", "CTG", "GTG", "TTG"),
+    ),
+    25: ("Candidate Division SR1", {"TGA": "G"}, ("ATG", "GTG", "TTG")),
+    26: ("Pachysolen tannophilus Nuclear", {"CTG": "A"}, ("ATG", "CTG")),
+    27: ("Karyorelict Nuclear", {"TAA": "Q", "TAG": "Q"}, ("ATG",)),
+    28: ("Condylostoma Nuclear", {}, ("ATG",)),
+    29: ("Mesodinium Nuclear", {"TAA": "Y", "TAG": "Y"}, ("ATG",)),
+    30: ("Peritrich Nuclear", {"TAA": "E", "TAG": "E"}, ("ATG",)),
+    31: ("Blastocrithidia Nuclear", {"TGA": "W"}, ("ATG",)),
+    32: (
+        "Balanophoraceae Plastid",
+        {"TAG": "W"},
+        ("ATA", "ATC", "ATG", "ATT", "CTG", "GTG", "TTG"),
+    ),
+    33: (
+        "Cephalodiscidae Mitochondrial",
+        {"AGA": "S", "AGG": "K", "TAA": "Y", "TGA": "W"},
+        ("ATG", "CTG", "GTG", "TTG"),
+    ),
 }
 
 
@@ -51,22 +126,24 @@ class GeneticCode:
             GeneticCode: Configured translation table instance.
         """
 
-        if table_id == 1:
-            stops = frozenset(codon for codon, aa in STANDARD_FORWARD_TABLE.items() if aa == "*")
+        bundled = _NCBI_GENETIC_CODES.get(table_id)
+        if bundled is not None:
+            name, overrides, starts = bundled
+            table = dict(STANDARD_FORWARD_TABLE)
+            table.update(overrides)
+            stops = frozenset(codon for codon, aa in table.items() if aa == "*")
             return cls(
-                table_id=1,
-                name="Standard",
-                forward_table=dict(STANDARD_FORWARD_TABLE),
-                start_codons=frozenset({"ATG", "TTG", "CTG"}),
+                table_id=table_id,
+                name=name,
+                forward_table=table,
+                start_codons=frozenset(starts),
                 stop_codons=stops,
             )
 
         try:
             from Bio.Data import CodonTable
         except ImportError as exc:
-            raise ReferenceDataError(
-                f"Genetic code {table_id} requires Biopython; install CodonLens[io]."
-            ) from exc
+            raise ReferenceDataError(f"Unsupported NCBI genetic code: {table_id}") from exc
 
         try:
             source = CodonTable.unambiguous_dna_by_id[table_id]

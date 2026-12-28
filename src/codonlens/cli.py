@@ -29,7 +29,7 @@ from codonlens.metrics.adaptation import AdaptationMetrics
 from codonlens.models import ValidationConfig
 from codonlens.optimizer import CodonOptimizer, OptimizationConfig
 from codonlens.parsers import SequenceParser
-from codonlens.phylo_visualization import ETE3TreePlotter
+from codonlens.phylo_visualization import ETE4TreePlotter
 from codonlens.phylogenetics import PhylogeneticAnalyzer, TemporalAnalyzer
 from codonlens.references import ReferenceManager
 from codonlens.reporting import ReportGenerator
@@ -110,7 +110,7 @@ def _load_trait_records(path):
 
 def _run_phylogeny(args):
     """
-    Run multiple-sequence alignment, ML tree inference, ETE3 plotting, and optional clock analysis.
+    Run multiple-sequence alignment, ML tree inference, ETE 4 plotting, and optional clock analysis.
 
     Args:
         args (argparse.Namespace): Parsed command-line arguments for 'codonlens phylogeny'.
@@ -140,7 +140,7 @@ def _run_phylogeny(args):
         f"align_mode={args.align_mode} | tree_method={args.tree_method}"
     )
 
-    # Run alignment, optional trimAL filtering, and ML tree reconstruction
+    # Run alignment, optional trimAl filtering, and ML tree reconstruction
 
     run = PhylogeneticAnalyzer().run(
         records,
@@ -157,7 +157,7 @@ def _run_phylogeny(args):
     )
 
     groups = {rec.identifier: str(rec.metadata.get(args.group_key, "Unknown")) for rec in records}
-    plotter = ETE3TreePlotter()
+    plotter = ETE4TreePlotter()
     plt, _ = plotter._matplotlib()
     figures = output / "figures"
 
@@ -220,9 +220,10 @@ def _run_phylogeny(args):
                 plt.close(figure)
 
         dated_tree.write(
-            format=1,
-            features=["calendar_date", "observed_date", "fitted_date"],
+            parser=1,
+            props=["calendar_date", "observed_date", "fitted_date"],
             outfile=str(output / "inference" / "phylogeny.dated.nwk"),
+            format_root_node=True,
         )
         report["temporal_signal"] = signal.to_dict()
         report["temporal_warning"] = (

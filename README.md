@@ -13,7 +13,7 @@ CodonLens analyzes coding-sequence usage, multi-host translational adaptation, e
 - **Validation and boundary-safe pooling (`SequenceParser`, `SequenceValidator`, `CDSAggregator`):** Enforces INSDC `/transl_table` (`1`–`33`), `/codon_start` (`1`, `2`, `3`), `/translation` parity, `<`/`>` partial feature bounds, and multi-exon GFF3 splice-phase continuity (`(prev.phase - prev_len) % 3`). Isolate-level pooling resets reading frames and strips terminal stops per ORF so cross-gene junctions never contaminate dinucleotide O/E ratios or codon-pair scores.
 - **Intrinsic, compositional, and host-adaptation estimators (`CodonAnalyzer`):** Computes Sharp & Li `CAI` (with configurable zero-count floor and Monte Carlo `eCAI`), Puigbò synonymous `RCDI`, dos Reis `tAI` from GtRNAdb anticodon copy counts, `RSCU`, Wright `ENC`, Novembre background-corrected `ENC'` ($N'_c$), Sun pseudocount-weighted 5'-box `ENC`, `FOP`, `CBI`, `ICDI`, `GRAVY`, aromaticity, positional `GC1`/`GC2`/`GC3`/`GC3s`, frame-specific (`pos12`, `pos23`, `pos31`) 16-dinucleotide O/E ratios with synonymous permutation nulls, Nei–Gojobori pairwise/sliding $d_N/d_S$ ($\omega$), and multi-host 59-codon `SiD`, cosine, Euclidean, and Jensen–Shannon distances.
 - **Constrained synonymous sequence design (`CodonOptimizer`):** Generates ranked synonymous candidates for `optimize`, `deoptimize`, `match` (largest-remainder host apportionment), and two-species Angov `harmonize` while preserving 100% amino-acid identity across target `GC` bands, `CpG`/`UpA` O/E targets, forbidden motifs and Type II/IIS restriction sites, homopolymer limits, and weighted Nussinov 5'-initiation stem-loop penalties (`ecoli_expression`, `mammalian_mrna`, `golden_gate`, and `viral_cpg_deoptimize` presets).
-- **Comparative inference and phylogenetics (`ComparativeAnalyzer`, `PhylogeneticAnalyzer`, `TemporalAnalyzer`):** Runs estimand-locked paired and two-sample tests (`mean` vs `distribution`) with percentile bootstrap intervals, Benjamini–Hochberg FDR, $\Delta\text{RSCU}$ optimal-codon discovery, standardized PCA, correspondence analysis (COA), SHA-256 duplicate-grouped `StratifiedGroupKFold` shrinkage LDA, nucleotide/codon-threaded/protein MAFFT + trimAL + IQ-TREE 2 / FastTree inference, Robinson–Foulds topology comparisons, $O(N^2)$ root-to-tip clock regression with clade-stratified date permutations, and 600-DPI headless ETE3/Matplotlib figures.
+- **Comparative inference and phylogenetics (`ComparativeAnalyzer`, `PhylogeneticAnalyzer`, `TemporalAnalyzer`):** Runs estimand-locked paired and two-sample tests (`mean` vs `distribution`) with percentile bootstrap intervals, Benjamini–Hochberg FDR, $\Delta\text{RSCU}$ optimal-codon discovery, standardized PCA, correspondence analysis (COA), SHA-256 duplicate-grouped or sequence-identity-clustered (`cluster_sequences_by_identity`) `StratifiedGroupKFold` shrinkage LDA, nucleotide/codon-threaded/protein MAFFT + trimAl + IQ-TREE 3 / FastTree inference, Robinson–Foulds topology comparisons, $O(N^2)$ root-to-tip clock regression with clade-stratified date permutations, and 600-DPI headless ETE 4 + Matplotlib figures.
 
 ## Installation
 
@@ -27,21 +27,27 @@ uv run codonlens --version
 ### Using `pip`
 
 ```bash
-# Dependency-free core analysis and CLI
-pip install CodonLens
+# Dependency-free core analysis and CLI directly from GitHub
+pip install git+https://github.com/navduhan/CodonLens.git
 
-# Full scientific stack (NumPy, SciPy, pandas, scikit-learn, Biopython, ETE3, Matplotlib, Plotly)
-pip install "CodonLens[all]"
+# Full scientific stack (NumPy, SciPy, pandas, scikit-learn, Biopython, ETE 4, Matplotlib, Plotly)
+pip install "CodonLens[all] @ git+https://github.com/navduhan/CodonLens.git"
 ```
 
 ### Conda environment for external phylogenetic binaries
 
-Phylogenetic alignment and tree inference call `mafft`, `trimal`, `iqtree`, and `fasttree` on `PATH`:
+Phylogenetic alignment and tree inference call `mafft`, `trimal`, `iqtree3` (or `iqtree2` / `iqtree`), and `FastTree` on `PATH`:
 
 ```bash
 conda env create -f environment.yml
 conda activate codonlens
 ```
+
+### Platform support
+
+- **Core engine and Python scientific stack (`analysis`, `io`, `plot`, `interactive`, `report`):** Cross-platform pure Python on Linux (`x86_64`, `aarch64`), macOS (`arm64`, `x86_64`), and Windows under Python $\ge 3.10$.
+- **Tree manipulation (`phylo`):** Uses `ete4` (`ETE 4`) natively across Python $\ge 3.10$ without legacy `cgi` shims or Qt display servers.
+- **External alignment and ML tree binaries (`mafft`, `trimal`, `iqtree3`/`iqtree`, `FastTree`):** Supported natively on Linux and macOS (and on Windows via WSL2 or Conda/Bioconda).
 
 ## Command-Line Usage
 

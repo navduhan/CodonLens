@@ -82,6 +82,7 @@ def test_attach_metadata_valid_missing_and_duplicate(tmp_path) -> None:
 
 
 def test_parse_genbank_disambiguates_duplicate_locus_tags(tmp_path) -> None:
+    pytest.importorskip("Bio")
     from Bio import SeqIO
     from Bio.Seq import Seq
     from Bio.SeqFeature import FeatureLocation, SeqFeature
@@ -256,6 +257,7 @@ def test_reference_manager_from_kazusa_and_cocoputs(tmp_path) -> None:
 def test_genbank_transl_table_and_codon_start_regressions(tmp_path) -> None:
     """GenBank parser and analyzer must honor /transl_table, /codon_start, and partial boundaries."""
 
+    pytest.importorskip("Bio")
     from Bio import SeqIO
     from Bio.Seq import Seq
     from Bio.SeqFeature import AfterPosition, BeforePosition, FeatureLocation, SeqFeature

@@ -2,7 +2,7 @@
 # Created: 2025-07-20
 
 """
-Headless Matplotlib rendering of ETE3 phylogenies, root-to-tip clock regressions,
+Headless Matplotlib rendering of ETE 4 phylogenies, root-to-tip clock regressions,
 lineage-through-time curves, and tip-aligned codon-usage trait heatmaps.
 """
 
@@ -13,10 +13,10 @@ from typing import Any
 from codonlens.exceptions import OptionalDependencyError
 
 
-class ETE3TreePlotter:
+class ETE4TreePlotter:
     """
-    Render ETE3 Newick/tree topologies to 600-DPI raster and Type-42 vector figures
-    without requiring Qt or an X11 display server.
+    Render ETE 4 Newick/tree topologies to 600-DPI raster and Type-42 vector figures
+    without requiring Qt or a web/display server.
     """
 
     COLORS = ("#0072B2", "#E69F00", "#009E73", "#CC79A7", "#7A7A7A", "#D55E00")
@@ -49,47 +49,41 @@ class ETE3TreePlotter:
         return plt, mpl
 
     @staticmethod
-    def _import_ete3() -> Any:
+    def _import_ete4() -> Any:
         """
-        Import ETE3 Tree with Python >= 3.13 cgi compatibility shim.
+        Import ETE 4 Tree lazily when phylogenetic figure rendering is requested.
         """
 
-        import sys
-        import types
-
-        if "cgi" not in sys.modules:
-            dummy_cgi = types.ModuleType("cgi")
-
-            def _escape(text: str, quote: bool = True) -> str:
-                return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
-            dummy_cgi.escape = _escape  # type: ignore[attr-defined]
-            sys.modules["cgi"] = dummy_cgi
-
-        from ete3 import Tree
+        from ete4 import Tree
 
         return Tree
 
     @classmethod
     def _tree(cls, tree: str | Path | Any) -> Any:
         """
-        Parse or deep-copy an ETE3 tree instance.
+        Parse or deep-copy an ETE 4 tree instance.
         """
 
         try:
-            Tree = cls._import_ete3()
+            Tree = cls._import_ete4()
         except (ImportError, ModuleNotFoundError) as exc:
             raise OptionalDependencyError(
-                "Tree plotting requires ete3; install CodonLens[phylo]."
+                "Tree plotting requires ete4; install CodonLens[phylo]."
             ) from exc
 
         tree_object: Any = tree
         if hasattr(tree_object, "traverse"):
-            return tree_object.copy(method="deepcopy")
+            return tree_object.copy("deepcopy")
+        if isinstance(tree, Path) or (
+            isinstance(tree, str) and "(" not in tree and Path(tree).is_file()
+        ):
+            newick_text = Path(tree).read_text(encoding="utf-8").strip()
+        else:
+            newick_text = str(tree).strip()
         try:
-            return Tree(str(tree), format=0)
+            return Tree(newick_text, parser=0)
         except Exception:
-            return Tree(str(tree), format=1)
+            return Tree(newick_text, parser=1)
 
     @staticmethod
     def _coordinates(
@@ -101,20 +95,20 @@ class ETE3TreePlotter:
         Compute rectangular phylogram (x, y) coordinates across all internal and leaf nodes.
         """
 
-        leaves = list(tree.iter_leaves())
+        leaves = list(tree.leaves())
         y = {leaf: float(len(leaves) - idx - 1) for idx, leaf in enumerate(leaves)}
         for node in tree.traverse("postorder"):
-            if not node.is_leaf():
+            if not node.is_leaf:
                 y[node] = sum(y[child] for child in node.children) / len(node.children)
 
         if time_scaled:
-            if any(not hasattr(node, "calendar_date") for node in tree.traverse()):
+            if any("calendar_date" not in node.props for node in tree.traverse()):
                 raise ValueError(
                     "Every tree node must contain calendar_date for time-tree plotting."
                 )
-            x = {node: float(node.calendar_date) for node in tree.traverse()}
+            x = {node: float(node.props["calendar_date"]) for node in tree.traverse()}
         else:
-            x = {node: float(tree.get_distance(node)) for node in tree.traverse()}
+            x = {node: float(tree.get_distance(tree, node)) for node in tree.traverse()}
         return x, y
 
     @staticmethod
@@ -146,7 +140,7 @@ class ETE3TreePlotter:
         Render a rectangular divergence or calendar-time phylogeny with group-colored tips.
 
         Args:
-            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE 4 tree object.
             groups (Mapping[str, str] | None): Group label per tip, used to color tip markers. None draws all
                 tips uniformly.
             title (str): Figure title. Defaults to 'Maximum-likelihood phylogeny'.
@@ -176,7 +170,7 @@ class ETE3TreePlotter:
             x_span = max(x.values()) - min(x.values())
             label_x = max(x.values()) + max(x_span * 0.025, 1e-6)
             known_groups = (
-                sorted({groups.get(leaf.name, "Unknown") for leaf in loaded.iter_leaves()})
+                sorted({groups.get(leaf.name, "Unknown") for leaf in loaded.leaves()})
                 if groups
                 else []
             )
@@ -185,7 +179,7 @@ class ETE3TreePlotter:
             }
 
             for node in loaded.traverse("preorder"):
-                if node.is_leaf():
+                if node.is_leaf:
                     continue
                 child_y = [y[child] for child in node.children]
                 axis.plot(
@@ -201,9 +195,9 @@ class ETE3TreePlotter:
                         color="#4D4D4D",
                         linewidth=0.65,
                     )
-                support = float(getattr(node, "support", 0.0))
+                support = float(node.support or 0.0)
                 support_percent = support * 100.0 if 0 < support <= 1 else support
-                visible_branch = not node.is_root() and abs(x[node] - x[node.up]) >= max(
+                visible_branch = not node.is_root and abs(x[node] - x[node.up]) >= max(
                     x_span * 0.008, 1e-12
                 )
                 if show_support and support_percent >= minimum_support and visible_branch:
@@ -223,7 +217,7 @@ class ETE3TreePlotter:
                         },
                     )
 
-            for leaf in loaded.iter_leaves():
+            for leaf in loaded.leaves():
                 group = groups.get(leaf.name, "Unknown") if groups else "Samples"
                 color = palette.get(group, self.COLORS[0])
                 axis.scatter(
@@ -436,7 +430,7 @@ class ETE3TreePlotter:
         codon-usage trait heatmap.
 
         Args:
-            tree (str | Path | Any): Newick file path, Newick string, or an ETE3 tree object.
+            tree (str | Path | Any): Newick file path, Newick string, or an ETE 4 tree object.
             results (Sequence[Any]): Analysis results supplying the trait values, matched to tips by identifier.
             metrics (Sequence[str]): Metric names drawn as heatmap columns.
             groups (Mapping[str, str] | None): Group label per tip, used to color tip markers. None draws all
@@ -457,7 +451,7 @@ class ETE3TreePlotter:
             raise ValueError("A plotted phylogeny must contain at least two leaves.")
 
         result_by_id = {str(res.identifier): res for res in results}
-        leaves = list(loaded.iter_leaves())
+        leaves = list(loaded.leaves())
         matched_count = sum(1 for leaf in leaves if leaf.name in result_by_id)
         if matched_count < 2:
             raise ValueError("At least two tree leaves must match supplied analysis results.")
@@ -548,7 +542,7 @@ class ETE3TreePlotter:
             }
 
             for node in loaded.traverse("preorder"):
-                if node.is_leaf():
+                if node.is_leaf:
                     continue
                 child_y = [y[child] for child in node.children]
                 ax_tree.plot(
@@ -701,9 +695,9 @@ class ETE3TreePlotter:
             Path: Path to the file that was written.
         """
 
-        _, mpl = ETE3TreePlotter._matplotlib()
+        _, mpl = ETE4TreePlotter._matplotlib()
         output = Path(destination)
         output.parent.mkdir(parents=True, exist_ok=True)
-        with mpl.rc_context(ETE3TreePlotter._RC_STYLE):
+        with mpl.rc_context(ETE4TreePlotter._RC_STYLE):
             figure.savefig(output, dpi=dpi, bbox_inches="tight", facecolor="white")
         return output

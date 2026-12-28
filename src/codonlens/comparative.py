@@ -10,6 +10,8 @@ hierarchical clustering, repeated group-exclusive shrinkage LDA, and Fisher/delt
 optimal-codon identification.
 """
 
+import difflib
+import hashlib
 import math
 import random
 import statistics
@@ -585,26 +587,145 @@ class ComparativeAnalyzer:
             "shrinkage": bool(model.solver == "lsqr"),
         }
 
+    @staticmethod
+    def cluster_sequences_by_identity(
+        sequences: Sequence[str],
+        *,
+        identity_threshold: float = 1.0,
+    ) -> list[str]:
+        """
+        Assign coding sequences to single-linkage identity clusters for fold-disjoint cross-validation.
+
+        At identity_threshold == 1.0, normalized uppercase DNA strings are grouped by exact SHA-256
+        hash in O(N) time. Below 1.0, connected components of sequences with pairwise nucleotide
+        identity >= identity_threshold are collapsed so near-identical outbreak isolates never span
+        training and held-out folds.
+
+        Args:
+            sequences (Sequence[str]): Coding nucleotide or RNA strings in sample order.
+            identity_threshold (float): Minimum fractional sequence identity (0.0 < threshold <= 1.0)
+                linking two sequences into the same cluster. Defaults to 1.0.
+
+        Returns:
+            list[str]: Deterministic cluster identifier per input sequence.
+        """
+
+        if not 0.0 < identity_threshold <= 1.0:
+            raise ValueError("identity_threshold must be greater than 0.0 and at most 1.0.")
+
+        normalized = ["".join(str(seq).split()).upper().replace("U", "T") for seq in sequences]
+        n_items = len(normalized)
+        if n_items == 0:
+            return []
+
+        if identity_threshold >= 1.0:
+            seen_hashes: dict[str, str] = {}
+            labels_out: list[str] = []
+            for seq in normalized:
+                digest = hashlib.sha256(seq.encode("ascii", errors="ignore")).hexdigest()[:16]
+                if digest not in seen_hashes:
+                    seen_hashes[digest] = f"cluster_{len(seen_hashes) + 1:04d}"
+                labels_out.append(seen_hashes[digest])
+            return labels_out
+
+        # Deduplicate exact strings first so O(U^2) pairwise checks run only over unique sequences
+
+        unique_seqs: list[str] = []
+        seq_to_uid: dict[str, int] = {}
+        sample_uids: list[int] = []
+        for seq in normalized:
+            uid = seq_to_uid.get(seq)
+            if uid is None:
+                uid = len(unique_seqs)
+                seq_to_uid[seq] = uid
+                unique_seqs.append(seq)
+            sample_uids.append(uid)
+
+        n_unique = len(unique_seqs)
+        parent = list(range(n_unique))
+
+        def _find(idx: int) -> int:
+            while parent[idx] != idx:
+                parent[idx] = parent[parent[idx]]
+                idx = parent[idx]
+            return idx
+
+        def _union(left_idx: int, right_idx: int) -> None:
+            root_l = _find(left_idx)
+            root_r = _find(right_idx)
+            if root_l != root_r:
+                if root_l < root_r:
+                    parent[root_r] = root_l
+                else:
+                    parent[root_l] = root_r
+
+        lengths = [len(seq) for seq in unique_seqs]
+        for i in range(n_unique):
+            seq_i = unique_seqs[i]
+            len_i = lengths[i]
+            for j in range(i + 1, n_unique):
+                if _find(i) == _find(j):
+                    continue
+                seq_j = unique_seqs[j]
+                len_j = lengths[j]
+                max_len = max(len_i, len_j)
+                if max_len == 0:
+                    _union(i, j)
+                    continue
+                min_len = min(len_i, len_j)
+                if (min_len / max_len) < identity_threshold:
+                    continue
+                if len_i == len_j:
+                    max_mismatches = int(math.floor(len_i * (1.0 - identity_threshold) + 1e-12))
+                    mismatches = 0
+                    for ch_a, ch_b in zip(seq_i, seq_j, strict=True):
+                        if ch_a != ch_b:
+                            mismatches += 1
+                            if mismatches > max_mismatches:
+                                break
+                    if mismatches <= max_mismatches:
+                        _union(i, j)
+                else:
+                    matcher = difflib.SequenceMatcher(None, seq_i, seq_j, autojunk=False)
+                    matches = sum(block.size for block in matcher.get_matching_blocks())
+                    if (matches / max_len) >= identity_threshold:
+                        _union(i, j)
+
+        root_to_label: dict[int, str] = {}
+        out_clusters: list[str] = []
+        for uid in sample_uids:
+            root = _find(uid)
+            if root not in root_to_label:
+                root_to_label[root] = f"cluster_{len(root_to_label) + 1:04d}"
+            out_clusters.append(root_to_label[root])
+        return out_clusters
+
     def repeated_grouped_discriminant(
         self,
         matrix: Sequence[Sequence[float]],
         labels: Sequence[str],
-        groups: Sequence[str | int],
+        groups: Sequence[str | int] | None = None,
         *,
+        sequences: Sequence[str] | None = None,
+        identity_threshold: float = 1.0,
         folds: int = 5,
         repeats: int = 20,
         random_seed: int = 1,
         shrinkage: bool = True,
     ) -> dict[str, Any]:
         """
-        Evaluate LDA across repeated StratifiedGroupKFold splits keeping duplicate/isolate
-        groups strictly disjoint between training and held-out folds.
+        Evaluate LDA across repeated StratifiedGroupKFold splits keeping duplicate or near-identical
+        sequence clusters strictly disjoint between training and held-out folds.
 
         Args:
             matrix (Sequence[Sequence[float]]): Samples as rows and metrics as columns.
             labels (Sequence[str]): Class label per sample.
-            groups (Sequence[str | int]): Grouping key per sample; samples sharing a key never span a train/test
-                split.
+            groups (Sequence[str | int] | None): Grouping key per sample; samples sharing a key never span a
+                train/test split. May be omitted when sequences is provided.
+            sequences (Sequence[str] | None): Optional coding sequences clustered via identity_threshold when
+                groups is None.
+            identity_threshold (float): Fractional sequence identity threshold (0.0 < threshold <= 1.0) used
+                when clustering sequences. Defaults to 1.0.
             folds (int): Number of folds per repeat. Defaults to 5.
             repeats (int): Number of repeated splits. Defaults to 20.
             random_seed (int): Random seed controlling the splits. Defaults to 1.
@@ -616,7 +737,19 @@ class ComparativeAnalyzer:
                 accuracies.
         """
 
-        if len(matrix) != len(labels) or len(labels) != len(groups) or len(matrix) < 4:
+        if groups is None:
+            if sequences is None:
+                raise ValueError("Either groups or sequences must be supplied for grouped LDA.")
+            if len(sequences) != len(matrix):
+                raise ValueError("sequences and matrix must have the same length.")
+            resolved_groups: Sequence[str | int] = self.cluster_sequences_by_identity(
+                sequences,
+                identity_threshold=identity_threshold,
+            )
+        else:
+            resolved_groups = groups
+
+        if len(matrix) != len(labels) or len(labels) != len(resolved_groups) or len(matrix) < 4:
             raise ValueError(
                 "matrix, labels, and groups must contain the same four or more observations."
             )
@@ -640,7 +773,7 @@ class ComparativeAnalyzer:
 
         values = np.asarray(matrix, dtype=float)
         categories = np.asarray([str(label) for label in labels])
-        group_values = np.asarray([str(group) for group in groups])
+        group_values = np.asarray([str(group) for group in resolved_groups])
         classes = np.unique(categories)
         if len(classes) < 2:
             raise ValueError("Grouped LDA requires at least two classes.")
@@ -716,6 +849,8 @@ class ComparativeAnalyzer:
             "random_seed": random_seed,
             "shrinkage": shrinkage,
             "group_exclusive": True,
+            "identity_threshold": float(identity_threshold) if groups is None else None,
+            "unique_group_count": int(len(np.unique(group_values))),
             "summary": summary,
             "aggregate_confusion_matrix": confusion.tolist(),
             "fold_results": fold_results,

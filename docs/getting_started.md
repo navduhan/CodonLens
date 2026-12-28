@@ -2,16 +2,16 @@
 
 ## Choose an installation
 
-The core package has no mandatory third-party Python dependencies. Install the stable release from PyPI:
+The core package has no mandatory third-party Python dependencies. Install directly from GitHub:
 
 ```bash
-python -m pip install CodonLens
+python -m pip install git+https://github.com/navduhan/CodonLens.git
 ```
 
 Install all optional Python dependencies with:
 
 ```bash
-python -m pip install "CodonLens[all]"
+python -m pip install "CodonLens[all] @ git+https://github.com/navduhan/CodonLens.git"
 ```
 
 From a cloned repository, install an editable development environment with:
@@ -20,12 +20,14 @@ From a cloned repository, install an editable development environment with:
 python -m pip install --editable ".[dev,all]"
 ```
 
-For alignment and phylogenetic inference, use the supplied Conda environment so MAFFT, trimAL, IQ-TREE and FastTree are available on the command line:
+For alignment and phylogenetic inference, use the supplied Conda environment so MAFFT, trimAl, IQ-TREE 3, and FastTree are available on the command line:
 
 ```bash
 conda env create -f environment.yml
 conda activate codonlens
 ```
+
+The standard-library calculation engine and optional Python dependencies (`analysis`, `io`, `phylo`, `plot`, `interactive`, `report`) run across Linux, macOS, and Windows on Python 3.10+. External phylogenetic binaries (`mafft`, `trimal`, `iqtree3`/`iqtree`, `FastTree`) run natively on Linux and macOS or under WSL2/Conda on Windows.
 
 ## Analyze one coding sequence
 

@@ -36,7 +36,7 @@ from .optimizer import (
     five_prime_stem_score,
 )
 from .parsers import SequenceParser
-from .phylo_visualization import ETE3TreePlotter
+from .phylo_visualization import ETE4TreePlotter
 from .phylogenetics import (
     PhylogeneticAnalyzer,
     PhylogeneticComparator,
@@ -79,7 +79,7 @@ __all__ = [
     "CodonUsageMetrics",
     "ComparativeAnalyzer",
     "CompositionMetrics",
-    "ETE3TreePlotter",
+    "ETE4TreePlotter",
     "EvolutionaryMetrics",
     "GeneticCode",
     "HostComparator",

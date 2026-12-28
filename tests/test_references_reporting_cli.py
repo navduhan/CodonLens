@@ -16,8 +16,8 @@ from codonlens.cli import build_parser, main
 from codonlens.exceptions import ReferenceDataError
 from codonlens.models import ValidationConfig
 from codonlens.optimizer import CodonOptimizer, OptimizationConfig
-from codonlens.phylo_visualization import ETE3TreePlotter
-from codonlens.phylogenetics import PhylogeneticAnalyzer, PhylogenyResult, TemporalAnalyzer
+from codonlens.phylo_visualization import ETE4TreePlotter
+from codonlens.phylogenetics import PhylogeneticAnalyzer, PhylogenyResult
 from codonlens.references import ReferenceManager, ReferenceProfile
 from codonlens.reporting import ReportGenerator
 from codonlens.visualization import PublicationPlotManager
@@ -300,10 +300,7 @@ def test_cli_phylogeny_temporal_permutations_and_strata(
 ) -> None:
     """CLI phylogeny --temporal wires --permutations, --strata-key, and --seed."""
 
-    try:
-        TemporalAnalyzer._import_ete3()
-    except (ImportError, ModuleNotFoundError):
-        pytest.skip("ete3 is not installed")
+    pytest.importorskip("ete4")
     pytest.importorskip("scipy")
     plt = pytest.importorskip("matplotlib.pyplot")
 
@@ -336,7 +333,7 @@ def test_cli_phylogeny_temporal_permutations_and_strata(
             commands=[["iqtree2"]],
         )
 
-    orig_plotter_save = ETE3TreePlotter.save
+    orig_plotter_save = ETE4TreePlotter.save
 
     def fast_plotter_save(figure, destination, *, dpi=600):
         path = orig_plotter_save(figure, destination, dpi=72)
@@ -345,7 +342,7 @@ def test_cli_phylogeny_temporal_permutations_and_strata(
         return path
 
     monkeypatch.setattr(PhylogeneticAnalyzer, "run", fake_run)
-    monkeypatch.setattr(ETE3TreePlotter, "save", staticmethod(fast_plotter_save))
+    monkeypatch.setattr(ETE4TreePlotter, "save", staticmethod(fast_plotter_save))
 
     with pytest.raises(SystemExit) as missing_date:
         main(["phylogeny", str(fasta), "--temporal", "-o", str(tmp_path / "missing_date")])
@@ -701,10 +698,7 @@ def test_cli_reference_formats_and_trna_weights(tmp_path: Path, monkeypatch: pyt
 def test_cli_phylogeny_align_mode_and_trait_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """CLI phylogeny should forward --align-mode and render tree_with_heatmap from --trait-results."""
 
-    try:
-        TemporalAnalyzer._import_ete3()
-    except (ImportError, ModuleNotFoundError):
-        pytest.skip("ete3 is not installed")
+    pytest.importorskip("ete4")
     pytest.importorskip("matplotlib.pyplot")
     pytest.importorskip("numpy")
 
@@ -746,10 +740,10 @@ def test_cli_phylogeny_align_mode_and_trait_results(tmp_path: Path, monkeypatch:
             commands=[["iqtree2"]],
         )
 
-    orig_plotter_save = ETE3TreePlotter.save
+    orig_plotter_save = ETE4TreePlotter.save
     monkeypatch.setattr(PhylogeneticAnalyzer, "run", fake_run)
     monkeypatch.setattr(
-        ETE3TreePlotter,
+        ETE4TreePlotter,
         "save",
         staticmethod(lambda fig, dest, *, dpi=600: orig_plotter_save(fig, dest, dpi=72)),
     )
@@ -782,11 +776,6 @@ def test_cli_phylogeny_align_mode_and_trait_results(tmp_path: Path, monkeypatch:
 def test_cli_rejects_empty_fasta_bad_gff_phase_and_honors_genbank_table5(tmp_path: Path) -> None:
     """CLI must exit non-zero on empty FASTA or contradictory GFF3 phases and honor GenBank /transl_table."""
 
-    from Bio import SeqIO
-    from Bio.Seq import Seq
-    from Bio.SeqFeature import FeatureLocation, SeqFeature
-    from Bio.SeqRecord import SeqRecord
-
     # 1. Empty FASTA must exit with code 2 and leave no output directory
     empty_fasta = tmp_path / "empty.fasta"
     empty_fasta.write_text("", encoding="utf-8")
@@ -813,6 +802,11 @@ def test_cli_rejects_empty_fasta_bad_gff_phase_and_honors_genbank_table5(tmp_pat
     assert not gff_fail_out.exists()
 
     # 3. GenBank with /transl_table=5 translates AGA as Ser (not Arg) by default on CLI
+    pytest.importorskip("Bio")
+    from Bio import SeqIO
+    from Bio.Seq import Seq
+    from Bio.SeqFeature import FeatureLocation, SeqFeature
+    from Bio.SeqRecord import SeqRecord
     t5_rec = SeqRecord(
         Seq("ATGAGAAGCTAA"),
         id="MT5",
